@@ -26,8 +26,8 @@ def fehler_mitschreiben(ordner):
 
 
 def main():
-    if "--software" in sys.argv:
-        os.environ["QT_OPENGL"] = "software"
+    from chemiebaukasten import grafik
+    grafik.vorbereiten(sys.argv)
     if "--selbsttest" in sys.argv:
         from chemiebaukasten.selbsttest import laufen
         i = sys.argv.index("--selbsttest")
@@ -35,7 +35,7 @@ def main():
 
     from PySide6.QtCore import QCoreApplication, QLocale, QStandardPaths, Qt
     from PySide6.QtGui import QSurfaceFormat
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QLabel
 
     from chemiebaukasten import DATEI_NAME, __version__
     from chemiebaukasten.ansicht3d import oberflaechenformat
@@ -43,8 +43,6 @@ def main():
     from chemiebaukasten.thema import QSS
     from chemiebaukasten.umzug import uebernehmen
 
-    if "--software" in sys.argv:
-        QCoreApplication.setAttribute(Qt.AA_UseSoftwareOpenGL)
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Chemiebaukasten.MK1")
@@ -61,11 +59,22 @@ def main():
         app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     app.setStyleSheet(QSS)
     dateien = [a for a in sys.argv[1:] if a.lower().endswith(".labor") and os.path.exists(a)]
+    warten = None
+    if grafik.zustand["software"]:                        # das erste Bild dauert hier lange
+        warten = QLabel("Keine passende Grafikkarte gefunden.\nDie Software-Grafik wird vorbereitet, das kann bis zu einer Minute dauern …", None, Qt.SplashScreen)
+        warten.setMargin(28)
+        warten.show()
+        for _ in range(5):
+            app.processEvents()
     f = Hauptfenster(laden=not dateien)
     f.show()
+    if warten is not None:
+        warten.close()
     dunkle_titelleiste(f)
     if dateien:
         f.lade_datei(dateien[0])
+    if grafik.zustand["software"]:
+        f.sage("Software-Grafik: Der Prozessor zeichnet das Bild, das ist langsamer. " + grafik.zustand["grund"])
     return app.exec()
 
 

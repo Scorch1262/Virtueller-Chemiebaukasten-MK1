@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.3.2
+
+- Behoben: Die 3D-Ansicht startete mit vielen Grafiktreibern nicht und meldete fälschlich, die Karte könne kein OpenGL 3.3
+- Behoben: Der Neustart ohne Grafikkarte führte unter Windows wieder zur selben Meldung
+- Ohne passende Grafikkarte weicht das Programm unter Windows jetzt von selbst auf Software-Grafik aus
+- Behoben: Beim Start blitzten unter Windows viele kleine Fenster auf
+- Bei einem Fehler nennt die Meldung den wirklichen Grund
+- Bei niedriger Bildrate läuft die Laborzeit nicht mehr zu langsam
+
 ## 1.3.1
 
 - Das Projekt heißt jetzt „Virtueller Chemiebaukasten MK1“ (vorher Chemie-Labor-MK1), auch exe, Mac-App, ZIP-Dateien und Ordner

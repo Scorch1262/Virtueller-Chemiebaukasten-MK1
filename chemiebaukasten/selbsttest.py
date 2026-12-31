@@ -99,10 +99,11 @@ def pruefen(schreibe):
     l.aus_dict(d)
     soll("Speichern und Laden", len(l.geraete) == len(s.labor.geraete) and abs(l.geraete[0].inhalt.masse() - s.labor.geraete[0].inhalt.masse()) < 0.01)
 
-    from PySide6.QtCore import QCoreApplication, QEventLoop
+    from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject
     from PySide6.QtGui import QSurfaceFormat
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QWidget
 
+    from . import grafik
     from . import thema as T
     from .ansicht3d import oberflaechenformat
     from .fenster import Hauptfenster
@@ -110,6 +111,7 @@ def pruefen(schreibe):
     fehlt = [t.key for t in TYPEN.values() if t.gruppe and not os.path.isfile(T.asset("vorschau", t.key + ".png"))]
     soll("Bilder liegen bei", not fehlt and os.path.isfile(T.asset("icon.png")), " ".join(fehlt))
     soll("Lizenztexte liegen bei", os.path.isfile(os.path.join(T.datenordner(), "LIZENZEN.md")) and os.path.isfile(os.path.join(T.datenordner(), "lizenzen", "LGPL-3.0.txt")))
+    schreibe(f"[INFO] Grafiktreiber: {grafik.zustand['gefunden'] or 'nicht vorab geprüft'}{' → Software-Grafik' if grafik.zustand['software'] else ''}")
     if QApplication.instance() is None:
         QSurfaceFormat.setDefaultFormat(oberflaechenformat())
         QCoreApplication.setOrganizationName("Chemiebaukasten-Selbsttest")
@@ -117,7 +119,20 @@ def pruefen(schreibe):
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setStyle("Fusion")
     app.setStyleSheet(T.QSS)
+
+    class Fensterzaehler(QObject):
+        """Merkt sich alles, was beim Aufbau als eigenes Fenster erscheint."""
+        zahl = 0
+
+        def eventFilter(self, o, e):
+            if e.type() == QEvent.Show and isinstance(o, QWidget) and o.isWindow():
+                self.zahl += 1
+            return False
+    zaehler = Fensterzaehler()
+    app.installEventFilter(zaehler)
     f = Hauptfenster(laden=False)
+    app.removeEventFilter(zaehler)
+    soll("Kein Fensterflackern beim Start", zaehler.zahl == 0, str(zaehler.zahl) if zaehler.zahl else "")
     f.autosichern = False
     f.sicht.qualitaet = "niedrig"
     f.sicht.fehler.disconnect()
@@ -131,7 +146,7 @@ def pruefen(schreibe):
             time.sleep(0.005)
     f.versuch_bauen(VERSUCHE[0])
     f._schritt()
-    warte(2.0)
+    warte(6.0 if grafik.zustand["software"] else 2.0)
     soll("Fenster geöffnet", f.isVisible() and f.k_versuch.isVisibleTo(f) and len(f.labor.geraete) == 5)
     f.versuch_bauen(VERSUCHE[3])
     f.zurueck()
@@ -144,7 +159,9 @@ def pruefen(schreibe):
     f.zurueck()
     f.such.clear()
     if f.sicht.zeichner is None:
-        schreibe("[INFO] Kein OpenGL 3.3 auf diesem Rechner, 3D-Bild nicht geprüft")
+        # Unter Windows springt die Software-Grafik ein, dort muss immer ein Bild da sein. Sonst zählt nur ein zu alter Treiber nicht als Fehler.
+        grund = f.sicht.grund
+        soll("3D-Ansicht startet", sys.platform != "win32" and (not grund or "Requested OpenGL version" in grund), grafik.erklaere(grund)[1].replace("\n", " · ") if grund else "ohne OpenGL-Fenster nicht prüfbar")
     else:
         z = f.sicht.zeichner
         schreibe(f"[INFO] Grafik: {z.info['GL_RENDERER']} · OpenGL {z.info['GL_VERSION']} · Kantenglättung {z.hoechstens}×")
@@ -157,7 +174,7 @@ def pruefen(schreibe):
         g = l.neu("abdampf", 20, 6)
         g.inhalt.zugeben(chemikalie_portion("ethanol", 30))
         reaktionen.zuenden(g.inhalt)
-        warte(0.6)
+        warte(4.0 if grafik.zustand["software"] else 0.6)
         soll("Feuer und Scherben gezeichnet", g.inhalt.feuer > 0 and z.scherben_vao is not None)
         soll("Keine OpenGL-Fehler", z.ctx.error == "GL_NO_ERROR")
     f.close()

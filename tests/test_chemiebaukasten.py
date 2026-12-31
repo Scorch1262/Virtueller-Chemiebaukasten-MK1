@@ -553,6 +553,42 @@ class Formeln(unittest.TestCase):
         Labor().aus_dict({**d, "stoffe": "kaputt"})
 
 
+class Grafikstart(unittest.TestCase):
+    """Treiber dürfen unbenutzte Eingaben entfernen, das darf die 3D-Ansicht nicht aufhalten."""
+
+    def test_entfernte_eingaben_werden_uebersprungen(self):
+        try:
+            from chemiebaukasten.zeichner import vao
+        except ImportError:
+            self.skipTest("PySide6 oder ModernGL fehlt")
+
+        class Kontext:
+            def vertex_array(self, programm, teile, index):
+                for _puffer, format_, *namen in teile:
+                    for n in namen:
+                        programm[n]                          # wie ModernGL: unbekannter Name -> KeyError
+                    assert sum(not f.endswith("x") for f in format_.partition("/")[0].split()) == len(namen)
+                return teile
+        teile = [("a", "3f4 3f4 2f4", "in_pos", "in_norm", "in_uv"), ("b", "16f4 4f4 4f4/i", "i_M", "i_farbe", "i_art")]
+        alle = dict.fromkeys(("in_pos", "in_norm", "in_uv", "i_M", "i_farbe", "i_art"), 1)
+        self.assertEqual(vao(Kontext(), alle, teile), teile)
+        ohne = {k: 1 for k in alle if k not in ("in_norm", "i_M", "i_art")}
+        self.assertEqual(vao(Kontext(), ohne, teile), [("a", "3f4 12x 2f4", "in_pos", "in_uv"), ("b", "64x 4f4 16x/i", "i_farbe")])
+        self.assertEqual(vao(Kontext(), {"in_pos": 1}, teile), [("a", "3f4 12x 8x", "in_pos")])
+
+    def test_versionsangaben_der_treiber(self):
+        from chemiebaukasten import grafik
+        for text, soll in (("4.6.0 NVIDIA 561.09 · RTX", (4, 6)), ("4.6.0 - Build 31.0.101.2115", (4, 6)), ("1.1.0 · GDI Generic", (1, 1)), ("3.3 (Core Profile) Mesa", (3, 3)), ("", (0, 0)), ("OpenGL ES 3.0", (0, 0))):
+            self.assertEqual(grafik.zahl(text), soll, text)
+
+    def test_meldung_nennt_den_wahren_grund(self):
+        from chemiebaukasten import grafik
+        self.assertIn("OpenGL 3.3", grafik.erklaere("ValueError: Requested OpenGL version 330, got version 110")[0])
+        kopf, mehr = grafik.erklaere("KeyError: 'in_norm'")
+        self.assertNotIn("OpenGL 3.3", kopf)
+        self.assertIn("in_norm", mehr)
+
+
 class Umzug(unittest.TestCase):
     """Übernahme der Daten aus der Zeit, als das Programm Chemie-Labor-MK1 hieß."""
 

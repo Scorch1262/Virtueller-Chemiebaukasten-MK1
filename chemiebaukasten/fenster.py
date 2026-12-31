@@ -12,7 +12,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QKeySequence, QS
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import APP_NAME, __version__
+from . import APP_NAME, __version__, grafik
 from . import thema as T
 from .ansicht3d import Ansicht3D
 from .bausteine import Diagramm, Farbfeld, GeraeteKachel, Karte, MengenFenster, Regler, StoffZeile, stoff_fenster
@@ -322,7 +322,7 @@ class Hauptfenster(QMainWindow):
             ka = []
             for t in TYPEN.values():
                 if t.gruppe == g:
-                    x = GeraeteKachel(t)
+                    x = GeraeteKachel(t, f)              # gleich mit Eltern, sonst blitzt jede Kachel als eigenes Fenster auf
                     x.geklickt.connect(lambda d: self.geraet_dazu(d.split(":")[1]))
                     ka.append(x)
             l.addWidget(f)
@@ -1283,11 +1283,13 @@ class Hauptfenster(QMainWindow):
     def _gl_fehler(self, text):
         m = QMessageBox(self)
         m.setWindowTitle("3D-Darstellung")
-        m.setText("Die Grafikkarte stellt kein OpenGL 3.3 bereit. Bitte den Grafiktreiber aktualisieren.")
-        m.setInformativeText(text[:400])
+        kopf, mehr = grafik.erklaere(text)
+        m.setText(kopf)
+        m.setInformativeText(mehr)
+        m.setTextInteractionFlags(Qt.TextSelectableByMouse)
         b = None
-        if sys.platform == "win32" and "--software" not in sys.argv:
-            b = m.addButton("Ohne Grafikkarte neu starten (langsam)", QMessageBox.AcceptRole)
+        if sys.platform == "win32" and not grafik.zustand["software"]:
+            b = m.addButton("Mit Software-Grafik neu starten (langsam)", QMessageBox.AcceptRole)
         m.addButton("Schließen", QMessageBox.RejectRole)
         m.exec()
         if b is not None and m.clickedButton() is b:

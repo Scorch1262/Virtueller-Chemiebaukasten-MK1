@@ -10,6 +10,7 @@ from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QOpenGLContext, QPainter, QPen, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
+from . import grafik
 from . import thema as T
 from .bausteine import MIME
 from .geraete import TYPEN
@@ -27,7 +28,7 @@ def oberflaechenformat():
     return f
 
 
-QUALITAET = {"niedrig": (0.62, 26, 2), "mittel": (0.85, 38, 4), "hoch": (1.0, 60, 4)}   # Auflösung, Schritte, Kantenglättung
+QUALITAET = {"sparsam": (0.40, 16, 0), "niedrig": (0.62, 26, 2), "mittel": (0.85, 38, 4), "hoch": (1.0, 60, 4)}   # Auflösung, Schritte, Kantenglättung
 
 
 class Ansicht3D(QOpenGLWidget):
@@ -61,7 +62,8 @@ class Ansicht3D(QOpenGLWidget):
         self.licht, self.licht_ziel = 1.0, 1.0
         self.schilder = True
         self.qualitaet = "automatisch"
-        self._auto = "hoch"
+        self._auto = "niedrig" if grafik.zustand["software"] else "hoch"
+        self.grund = ""                                   # Fehler beim Einrichten der 3D-Ansicht
         self._uhr = QElapsedTimer()
         self._uhr.start()
         self._druck = None
@@ -95,7 +97,8 @@ class Ansicht3D(QOpenGLWidget):
         if dt > 0:
             self.fps += (1 / max(dt, 1e-3) - self.fps) * 0.05
         self._qualitaet_regeln(dt)
-        dt = min(max(dt, 0.004), 0.05)
+        rest = min(max(dt, 0.004), 0.4)                   # langsames Bild: mehrere kleine Schritte, damit die Laborzeit mitkommt
+        dt = min(rest, 0.05)
         self.licht += (self.licht_ziel - self.licht) * min(1.0, dt * 3)
         if self.kam_ziel is not None:
             z, a, g, n = self.kam_ziel
@@ -108,11 +111,15 @@ class Ansicht3D(QOpenGLWidget):
                 self.kam_ziel = None
         if not self.pause:
             t = time.perf_counter()
-            self.labor.schritt(dt, self.tempo)
+            while rest > 1e-3:
+                dt = min(rest, 0.05)
+                rest -= dt
+                self.labor.schritt(dt, self.tempo)
+                self.takt.emit(dt)
             self.schrittzeit += ((time.perf_counter() - t) * 1000 - self.schrittzeit) * 0.05
         else:
             self.labor.lagen()
-        self.takt.emit(0.0 if self.pause else dt)
+            self.takt.emit(0.0)
         self.update()
 
     def _qualitaet_regeln(self, dt):
@@ -122,7 +129,7 @@ class Ansicht3D(QOpenGLWidget):
         self._langsam = self._langsam + dt if self.fps < 24 else max(0.0, self._langsam - dt)
         if self._langsam > 4.0:
             self._langsam = 0.0
-            self._auto = {"hoch": "mittel", "mittel": "niedrig"}.get(self._auto, "niedrig")
+            self._auto = {"hoch": "mittel", "mittel": "niedrig"}.get(self._auto, "sparsam" if self.fps < 10 else self._auto)
 
     def schliessen(self):
         """Grafikspeicher freigeben, solange der OpenGL-Kontext noch lebt."""
@@ -145,10 +152,10 @@ class Ansicht3D(QOpenGLWidget):
     def initializeGL(self):
         try:
             self.zeichner = Zeichner(QOpenGLContext.currentContext())
-        except Exception as e:                            # Treiber ohne OpenGL 3.3
+        except Exception as e:                            # zu alter Treiber oder ein Fehler beim Einrichten
             self.zeichner = None
             self.kaputt = True
-            text = str(e)
+            text = self.grund = f"{type(e).__name__}: {e}"
             QTimer.singleShot(0, lambda: self.fehler.emit(text))
 
     def paintGL(self):
@@ -159,7 +166,7 @@ class Ansicht3D(QOpenGLWidget):
                 p.end()
                 return
             p.setPen(QColor(T.GEDAEMPFT))
-            p.drawText(self.rect(), Qt.AlignCenter, "Keine 3D-Darstellung möglich:\nDie Grafikkarte stellt kein OpenGL 3.3 bereit.")
+            p.drawText(self.rect(), Qt.AlignCenter, "Keine 3D-Darstellung möglich")
             p.end()
             return
         z = self.zeichner

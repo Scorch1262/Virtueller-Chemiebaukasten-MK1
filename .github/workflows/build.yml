@@ -108,6 +108,15 @@ jobs:
           cat selbsttest.log
           exit $r
 
+      - name: 3D-Bild im echten Fenster prüfen (nur zur Information)
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          r=0
+          dist/Virtueller-Chemiebaukasten-MK1.app/Contents/MacOS/Virtueller-Chemiebaukasten-MK1 --selbsttest "$PWD/fenster.log" > /dev/null || r=$?
+          cat fenster.log
+          exit $r
+
       - name: ZIP packen
         run: |
           n="Virtueller-Chemiebaukasten-MK1-v${{ steps.v.outputs.nr }}-Mac-Apple-Chip"

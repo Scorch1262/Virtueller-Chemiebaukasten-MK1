@@ -2,4 +2,4 @@
 
 APP_NAME = "Virtueller Chemiebaukasten MK1"            # Name für Menschen
 DATEI_NAME = "Virtueller-Chemiebaukasten-MK1"          # Name von exe, Mac-App und Datenordner
-__version__ = "1.3.1"
+__version__ = "1.3.2"

@@ -1,4 +1,4 @@
-# Virtueller Chemiebaukasten MK1 · v1.3.1
+# Virtueller Chemiebaukasten MK1 · v1.3.2
 
 Virtueller Chemiebaukasten in 3D als lokales Programm für Windows (eine einzelne exe) und Mac mit Apple-Chip, keine Web-App.
 Aus Glasgeräten einen Aufbau zusammenstecken, Chemikalien zugeben und zusehen, was passiert: Flüssigkeiten ziehen Schlieren,
@@ -179,8 +179,12 @@ vorher einmal alle Pakete. Anleitung: [offline_build_kit/ANLEITUNG.md](offline_b
 
 ## Voraussetzungen
 
-Eine Grafikkarte mit OpenGL 3.3. Läuft das Bild zu langsam, senkt das Programm die Auflösung von selbst (einstellbar unter
-**Mehr › Darstellungsqualität**). Ohne passende Grafikkarte startet die exe mit dem Zusatz `--software`, dann aber langsam.
+Eine Grafikkarte mit OpenGL 3.3, das kann praktisch jede seit etwa 2010. Läuft das Bild zu langsam, senkt das Programm die Auflösung von
+selbst (einstellbar unter **Mehr › Darstellungsqualität**).
+
+Fehlt unter Windows eine passende Grafikkarte, zum Beispiel über eine Fernverbindung oder in einer virtuellen Maschine, merkt das
+Programm das beim Start und lässt den Prozessor zeichnen. Der erste Start dauert dann bis zu einer Minute, und das Bild ist gröber. Mit
+dem Zusatz `--software` lässt sich das auch erzwingen.
 
 ## Ordner
 
@@ -200,6 +204,7 @@ chemiebaukasten/          Programm
   zeichner.py, schattierung.py   3D-Darstellung (OpenGL)
   ansicht3d.py, fenster.py, bausteine.py, thema.py   Oberfläche
   selbsttest.py             Prüfung der fertigen exe und App
+  grafik.py                 prüft die Grafikkarte, weicht auf Software-Grafik aus
   umzug.py                  übernimmt Einstellungen aus der Zeit vor der Umbenennung
 assets/                   Symbol und Vorschaubilder
 docs/                     Bilder für dieses README

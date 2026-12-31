@@ -41,6 +41,28 @@ class Lader:
         pass
 
 
+def vao(ctx, programm, teile, index=None):
+    """Vertex-Array nur mit den Eingaben, die der Treiber behalten hat.
+
+    Viele Treiber entfernen beim Übersetzen Eingaben, die das Bild nicht beeinflussen. ModernGL bricht dann mit einem KeyError ab,
+    deshalb werden solche Eingaben hier übersprungen."""
+    neu = []
+    for puffer, format_, *namen in teile:
+        felder, _, takt = format_.partition("/")
+        aus, da = [], []
+        for f in felder.split():
+            if not f.endswith("x"):
+                n = namen.pop(0)
+                if n in programm:
+                    da.append(n)
+                else:
+                    f = f"{4 * int(f[:-2])}x"
+            aus.append(f)
+        if da:
+            neu.append((puffer, " ".join(aus) + ("/" + takt if takt else ""), *da))
+    return ctx.vertex_array(programm, neu, index)
+
+
 def f4(M):
     """Matrix spaltenweise für OpenGL."""
     return np.asarray(M, np.float32).T.tobytes()
@@ -108,13 +130,13 @@ class GMesh:
                     x.release()
             self.platz = max(4, int(n * 1.6))
             self.inst = self.z.ctx.buffer(reserve=self.platz * 96, dynamic=True)
-            self.v_fest = self.z.ctx.vertex_array(self.z.p_fest, [(self.vbo, "3f4 3f4", "in_pos", "in_norm"), (self.inst, FEST_FORMAT, "i_M", "i_farbe", "i_art")], self.ibo)
-            self.v_schatten = self.z.ctx.vertex_array(self.z.p_schatten, [(self.vbo, "3f4 12x", "in_pos"), (self.inst, "16f4 32x/i", "i_M")], self.ibo)
+            self.v_fest = vao(self.z.ctx, self.z.p_fest, [(self.vbo, "3f4 3f4", "in_pos", "in_norm"), (self.inst, FEST_FORMAT, "i_M", "i_farbe", "i_art")], self.ibo)
+            self.v_schatten = vao(self.z.ctx, self.z.p_schatten, [(self.vbo, "3f4 12x", "in_pos"), (self.inst, "16f4 32x/i", "i_M")], self.ibo)
         self.inst.write(daten.astype(np.float32).tobytes())
 
     def glas(self):
         if self.v_glas is None:
-            self.v_glas = self.z.ctx.vertex_array(self.z.p_glas, [(self.vbo, "3f4 3f4", "in_pos", "in_norm")], self.ibo)
+            self.v_glas = vao(self.z.ctx, self.z.p_glas, [(self.vbo, "3f4 3f4", "in_pos", "in_norm")], self.ibo)
         return self.v_glas
 
     def frei(self):
@@ -132,7 +154,7 @@ class GForm:
         m = nz.drehkoerper(p, 48)
         self.vbo = z.ctx.buffer(np.hstack([m.V, m.N]).astype(np.float32).tobytes())
         self.ibo = z.ctx.buffer(m.F.astype(np.uint32).tobytes())
-        self.vao = z.ctx.vertex_array(z.p_fl, [(self.vbo, "3f4 3f4", "in_pos", "in_norm")], self.ibo)
+        self.vao = vao(z.ctx, z.p_fl, [(self.vbo, "3f4 3f4", "in_pos", "in_norm")], self.ibo)
         self.tex = z.ctx.texture((256, 1), 1, form.r.astype(np.float32).tobytes(), dtype="f4")
         self.tex.filter = (moderngl.LINEAR, moderngl.LINEAR)
         self.tex.repeat_x = self.tex.repeat_y = False
@@ -166,10 +188,10 @@ class Zeichner:
         self.sonne = self.sonne / np.linalg.norm(self.sonne)
         q = c.buffer(np.array([-1, -1, 1, -1, -1, 1, 1, 1], np.float32).tobytes())
         self.quad = q
-        self.v_glut = c.vertex_array(self.p_glut, [(q, "2f4", "in_eck")])
-        self.v_ende = c.vertex_array(self.p_ende, [(q, "2f4", "in_eck")])
+        self.v_glut = vao(c, self.p_glut, [(q, "2f4", "in_eck")])
+        self.v_ende = vao(c, self.p_ende, [(q, "2f4", "in_eck")])
         self.pinst = c.buffer(reserve=48 * 8000, dynamic=True)
-        self.v_punkt = c.vertex_array(self.p_punkt, [(q, "2f4", "in_eck"), (self.pinst, "4f4 4f4 4f4/i", "i_ort", "i_farbe", "i_art")])
+        self.v_punkt = vao(c, self.p_punkt, [(q, "2f4", "in_eck"), (self.pinst, "4f4 4f4 4f4/i", "i_ort", "i_farbe", "i_art")])
         t = 66.0, 36.0
         platte = nz.quader(2 * t[0], 3.0, 2 * t[1], 0.4).bewegt(verschiebe(0, -1.5, 0))
         self.tisch = self._raumnetz(platte.V, platte.F)
@@ -178,7 +200,7 @@ class Zeichner:
         self.sm = c.framebuffer(depth_attachment=self._schattentex(2048))
         self.smg = c.framebuffer(depth_attachment=self._schattentex(1024))
         fl = nz.zylinder(5.5, 0, 13.0, 40)
-        self.g_flamme = c.vertex_array(self.p_flamme, [(c.buffer(np.hstack([fl.V, fl.N]).tobytes()), "3f4 3f4", "in_pos", "in_norm")], c.buffer(fl.F.tobytes()))
+        self.g_flamme = vao(c, self.p_flamme, [(c.buffer(np.hstack([fl.V, fl.N]).tobytes()), "3f4 3f4", "in_pos", "in_norm")], c.buffer(fl.F.tobytes()))
         self.g_steine = [nz.stein(i) for i in range(5)]
         self.g_granalien = [nz.stein(i + 20, 0.5, False) for i in range(5)]
         self.g_kristalle = [nz.kristall(i) for i in range(5)]
@@ -221,7 +243,7 @@ class Zeichner:
         return t
 
     def _raumnetz(self, V, F):
-        return self.ctx.vertex_array(self.p_raum, [(self.ctx.buffer(np.asarray(V, np.float32).tobytes()), "3f4", "in_pos")],
+        return vao(self.ctx, self.p_raum, [(self.ctx.buffer(np.asarray(V, np.float32).tobytes()), "3f4", "in_pos")],
                                      self.ctx.buffer(np.asarray(F, np.uint32).tobytes()))
 
     def netz(self, m):
@@ -748,7 +770,7 @@ class Zeichner:
 
     def _bild_vao(self, V, N, U, F):
         d = np.hstack([V, N, U]).astype(np.float32)
-        return self.ctx.vertex_array(self.p_bild, [(self.ctx.buffer(d.tobytes()), "3f4 3f4 2f4", "in_pos", "in_norm", "in_uv")], self.ctx.buffer(F.astype(np.uint32).tobytes()))
+        return vao(self.ctx, self.p_bild, [(self.ctx.buffer(d.tobytes()), "3f4 3f4 2f4", "in_pos", "in_norm", "in_uv")], self.ctx.buffer(F.astype(np.uint32).tobytes()))
 
     def skala(self, typ):
         s = self.bilder.get(typ.key)
@@ -885,13 +907,13 @@ class Zeichner:
         p.end()
         if s is not None:
             s[1].release()
-            vao = s[0]
+            feld = s[0]
         else:
             z = e[2] + 0.015
             m = 0.12
             P = np.array([(a[0] + m, a[1] + m, z), (e[0] - m, a[1] + m, z), (a[0] + m, e[1] - m, z), (e[0] - m, e[1] - m, z)])
-            vao = self._bild_vao(P, np.repeat([[0, 0, 1.0]], 4, 0), np.array([(0, 0), (1, 0), (0, 1), (1, 1.0)]), np.array([(0, 1, 2), (1, 3, 2)]))
-        s = self.bilder[k] = (vao, self._textur(b), text)
+            feld = self._bild_vao(P, np.repeat([[0, 0, 1.0]], 4, 0), np.array([(0, 0), (1, 0), (0, 1), (1, 1.0)]), np.array([(0, 1, 2), (1, 3, 2)]))
+        s = self.bilder[k] = (feld, self._textur(b), text)
         return s
 
     # ------------------------------------------------------------------ Bild zeichnen
@@ -940,7 +962,7 @@ class Zeichner:
             g = self.netz(netz)
             if g.v_glas_s is None:
                 g.v_glas_s = (c.buffer(reserve=64, dynamic=True),)
-                g.v_glas_s += (c.vertex_array(self.p_schatten, [(g.vbo, "3f4 12x", "in_pos"), (g.v_glas_s[0], "16f4/i", "i_M")], g.ibo),)
+                g.v_glas_s += (vao(c, self.p_schatten, [(g.vbo, "3f4 12x", "in_pos"), (g.v_glas_s[0], "16f4/i", "i_M")], g.ibo),)
             g.v_glas_s[0].write(f4(M))
             g.v_glas_s[1].render(instances=1)
         self.sm.depth_attachment.use(4)
@@ -1030,7 +1052,7 @@ class Zeichner:
         for m, f, deck in self.rohre:
             d = np.hstack([m.V, m.N]).astype(np.float32)
             vbo, ibo = c.buffer(d.tobytes()), c.buffer(m.F.tobytes())
-            v = c.vertex_array(self.p_glas, [(vbo, "3f4 3f4", "in_pos", "in_norm")], ibo)
+            v = vao(c, self.p_glas, [(vbo, "3f4 3f4", "in_pos", "in_norm")], ibo)
             self._glas_werte(np.eye(4), dict(ton=(*f, deck)))
             v.render()
             for x in (v, vbo, ibo):
@@ -1069,7 +1091,7 @@ class Zeichner:
                 V, N = self.scherbenformen[form]
                 D.append(np.hstack([V * k @ R.T + p, N @ R.T]))
             vbo = c.buffer(np.vstack(D).astype(np.float32).tobytes())
-            self.scherben_vao = (kenn, vbo, c.vertex_array(self.p_glas, [(vbo, "3f4 3f4", "in_pos", "in_norm")]))
+            self.scherben_vao = (kenn, vbo, vao(c, self.p_glas, [(vbo, "3f4 3f4", "in_pos", "in_norm")]))
         c.disable(c.CULL_FACE)
         self._glas_werte(np.eye(4), dict(ton=(0.55, 0.66, 0.68, 0.16)))
         self.scherben_vao[2].render()
