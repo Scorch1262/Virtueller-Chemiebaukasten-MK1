@@ -12,6 +12,7 @@ from . import netz as nz
 from . import schattierung as S
 from .geraete import KORK_HOEHE, KORKRING, RUEHRFISCH, STOFFE, TYPEN
 from .netz import drehe, skaliere, verschiebe
+from .reaktionen import ALKALI
 from .stoffe import FEST, GASE
 
 FEST_FORMAT = "16f4 4f4 4f4/i"
@@ -185,6 +186,8 @@ class Zeichner:
         self.g_perle, self.g_kugel = nz.kugel(1.0, 18, 10).bewegt(skaliere(1, 0.7, 1)), nz.kugel(1.0, 14, 8)
         self.g_wuerfel = nz.quader(2.2, 2.0, 2.2, 0.35)
         self.g_glied = nz.zylinder(1.0, 0, 1.0, 10)
+        self.scherbenformen = [_scherbe(i) for i in range(5)]
+        self.scherben_vao = None
         self.g_stab = nz.zylinder(0.36, 0, 1.0, 20, fase=0.05)
         self.g_wasserbild = nz.drehkoerper([(0.72, 1.75), (1.26, 2.1), (1.45, 2.6), (1.45, 17.4), (1.26, 17.9), (0.72, 18.3), (0.70, 18.3), (0.70, 1.75), (0.72, 1.75)], 32)
         self.g_fluessrohr = {}
@@ -349,12 +352,18 @@ class Zeichner:
                     if glut > 0:
                         self.fest(self.g_kugel, M @ verschiebe(0, 0.2, 0) @ skaliere(0.2 * min(glut, 1.4)), farbe=(1, 0.45, 0.12), leuchten=6.0 * glut)
                 if flamme > 0 and sicht > 0.4:
-                    self.flammen.append((verschiebe(M[:3, 3] + [0, 0.1, 0]) @ skaliere(0.55 * flamme ** 0.5), (5.0 * flamme ** 0.5, 0.0, 0.0, 1.2 * sicht), (0, 0, 0, 0)))
+                    self.flammen.append((verschiebe(M[:3, 3] + [0, 0.1, 0]) @ skaliere(0.55 * flamme ** 0.5), (5.0 * flamme ** 0.5, 0.0, 0.0, 1.2 * sicht), (0, 0, 0, 0), 0.0))
                     self._licht(M[:3, 3] + [0, 1.5, 0], 14, np.array([1.0, 0.6, 0.25]) * 1.2 * flamme)
         for g in labor.geraete:
             if g.ziel is not None:
                 self._leitung(labor, g)
         self._straehle(labor)
+        for ort, alter, gross, farbe in labor.feuerbaelle:
+            q = alter / 1.1
+            sk = gross * (0.5 + 2.1 * math.sqrt(q))
+            st = 1.7 * (1 - q) ** 1.4
+            self.flammen.append((verschiebe(ort) @ skaliere(sk * 1.5, sk * 0.9, sk * 1.5), (7.5, 0.0, 0.0, st), farbe, 0.0))
+            self._licht(np.asarray(ort) + [0, 4, 0], 70, (np.array(farbe[:3]) * farbe[3] + np.array([1.0, 0.62, 0.28]) * (1 - farbe[3])) * 5.0 * st)
         P = labor.partikel.aktive()
         if len(P):
             q = np.zeros((len(P), 12), np.float32)
@@ -381,7 +390,7 @@ class Zeichner:
         nass = min(1.0, g.werte.get("nass", 0.0)) if typ.key == "kuehler" else (min(1.0, max(0.0, (g.t_ist - 45) / 30)) if typ.key == "aufsatz" else 0.0)
         glut = 0.0
         if g.inhalt is not None and typ.porzellan and g.inhalt.t > 420:
-            glut = ((g.inhalt.t - 420) / 500) ** 2 * 1.6
+            glut = min(((g.inhalt.t - 420) / 500) ** 2 * 1.6, 4.0)
         for t in typ.teile:
             K = self.knoten(g, t.knoten) if t.knoten else None
             Mt = M if K is None else (M @ K)
@@ -415,7 +424,7 @@ class Zeichner:
             if g.eltern is not None and g.eltern.typ.key == "dreifuss":
                 deckel = 5.2
             zuck = 1 + 0.05 * math.sin(labor.zeit * 23) + 0.04 * math.sin(labor.zeit * 37)
-            self.flammen.append((M @ verschiebe(0, 10.1, 0), (H * zuck, luft, deckel, 1.0), (*f, s)))
+            self.flammen.append((M @ verschiebe(0, 10.1, 0), (H * zuck, luft, deckel, 1.0), (*f, s), 1.0))
             lf = np.array([0.35, 0.55, 1.3]) * luft + np.array([1.5, 0.8, 0.3]) * (1 - luft)
             if s > 0:
                 lf = lf * 0.4 + np.array(f) * 2.0 * s
@@ -443,6 +452,14 @@ class Zeichner:
             self._licht((M @ [0, form.y0 + 3, 0, 1])[:3], 60, np.array([3.2, 3.2, 3.0]) * i.brennt)
         if i.leuchten > 0.01:
             self._licht((M @ [0, form.y0 + 3, 0, 1])[:3], 16, np.array([0.10, 0.45, 1.5]) * 1.5 * i.leuchten)
+        self._flammen_im_gefaess(labor, g, M)
+        if b.saeule > 0.1:                                # Kohlesäule aus Zucker und Schwefelsäure
+            n = max(2, int(b.saeule / 0.55))
+            for k in range(n):
+                q = k / n
+                r = form.rand * (0.92 - 0.20 * q * q) * (0.92 + 0.16 * math.sin(k * 2.4 + g.nr))
+                self.fest(self.g_steine[k % 5], M @ verschiebe(0.10 * q * k * math.sin(g.nr * 1.7), form.y1 - 0.4 + b.saeule * q, 0.07 * q * k * math.cos(g.nr * 2.1)) @ drehe("y", k * 2.1) @ drehe("x", 0.25 * math.sin(k * 5.1)) @ skaliere(r, 1.25, r),
+                          farbe=(0.10, 0.098, 0.10), rau=0.95, muster=5.0, saat=k * 0.7)
         if i.leer() and not b.stuecke and b.schaum <= 0 and not b.kopf:
             return
         for s in b.stuecke:
@@ -455,6 +472,42 @@ class Zeichner:
         self._kristalle(g, b, M, form)
         self.gefaesse.append((g, M, sicht))
 
+    def _flammen_im_gefaess(self, labor, g, M):
+        """Brennender Inhalt, Gasflamme an der Öffnung, brennende Metallkugeln auf dem Wasser."""
+        i, b, form = g.inhalt, g.bild, g.typ.form
+        zuck = 1 + 0.06 * math.sin(labor.zeit * 19 + g.nr) + 0.05 * math.sin(labor.zeit * 31 + 2 * g.nr)
+        T = np.eye(4)                                     # Flammen stehen immer senkrecht
+        if i.glut > 0.05:
+            self._licht((M @ [0, form.y0 + 2, 0, 1])[:3], 24, np.array([1.6, 0.55, 0.14]) * 1.5 * i.glut)
+
+        def lohe(ort, weite, l):
+            """Flamme aus mehreren Zungen, je breiter die Fläche, desto mehr."""
+            hoch, luft, farbe, st = l
+            st = max(0.0, min(1.0, st))
+            n = 1 if weite < 1.0 else min(7, 2 + int(weite * 1.3))
+            for k in range(n):
+                w, ph = k * 2.399 + g.nr, k * 1.7 + g.nr
+                q = 0.0 if n == 1 else weite * 0.62 * math.sqrt(k / max(n - 1, 1))
+                h = hoch * (1 - 0.38 * (q / max(weite, 0.1))) * (1 + 0.13 * math.sin(labor.zeit * (7 + k) + ph) + 0.07 * math.sin(labor.zeit * (17 + 2 * k) + 2 * ph))
+                T[:3, 3] = np.asarray(ort) + [q * math.cos(w), -0.05, q * math.sin(w)]
+                br = weite / 0.95 if n == 1 else max(0.62, weite * 0.62)
+                y = max(0.5, h / 11.0)
+                self.flammen.append((T @ skaliere(br, y, br), (min(h / y, 12.0) * zuck, luft, 0.0, st * (1.0 if n == 1 else 0.62) * (1 - 0.45 * luft)), farbe, 0.0))
+            f = np.array([1.5, 0.8, 0.32]) * (1 - luft) + np.array([0.25, 0.4, 1.0]) * luft
+            f = f * (1 - farbe[3]) + np.array(farbe[:3]) * 1.5 * farbe[3]
+            self._licht(np.asarray(ort) + [0, 1 + hoch * 0.5, 0], 16 + 1.2 * hoch, f * st * min(0.95, 0.25 + hoch * 0.055))
+        if i.lohe is not None:
+            v = i.volumen() + i.v_stuecke()
+            y = form.hoehe(min(v if v > 0.5 else i.v_fest_fein(), form.voll * 0.98))
+            r = min(float(form.radius(y)), max(form.rand, 0.5)) * 0.86
+            lohe((M @ np.array([0, y, 0, 1.0]))[:3], max(r if i.feuer > 0 else min(r, 1.7), 0.45), i.lohe)
+        if b.mundflamme is not None:
+            lohe(g.mund() - [0, 0.2, 0], max(min(form.rand * 0.8, 1.2), 0.4), b.mundflamme)
+        for s in b.stuecke:
+            if s.stoff in i.auf_wasser:
+                a = getattr(s, "anteil", 1.0)
+                lohe((M @ np.array([*s.pos, 1.0]))[:3], max(s.groesse * a * 1.3, 0.50), [2.6 + 3.0 * i.auf_wasser[s.stoff] * a, 0.25, (*ALKALI[s.stoff][6], 1.0), 0.62])
+
     def _stueck(self, g, M, s):
         f = FEST[s.stoff]
         a = getattr(s, "anteil", 1.0)
@@ -466,15 +519,22 @@ class Zeichner:
         L[:3, :3], L[:3, 3] = s.dreh, s.pos
         bel = g.inhalt.belag.get(s.stoff)
         k = s.groesse * a
-        if art in ("granalie", "band", "nagel", "draht"):
+        if art in ("granalie", "band", "nagel", "draht", "klumpen", "folie"):
             metall, rau = 1.0, 0.36
             if bel is not None:
                 x = min(1.0, bel[1] / 2.5e-3)
-                ziel = {"Cu": (0.62, 0.27, 0.13), "Ag": (0.70, 0.71, 0.73), "Pb": (0.36, 0.37, 0.40)}[bel[0]]
+                ziel = {"Cu": (0.62, 0.27, 0.13), "Ag": (0.70, 0.71, 0.73), "Pb": (0.36, 0.37, 0.40), "Sn": (0.62, 0.63, 0.65)}.get(bel[0], (0.32, 0.32, 0.33))
                 farbe = tuple(p * (1 - x) + q * x for p, q in zip(farbe, ziel))
                 metall, muster = 1 - 0.75 * x, 1.0 if x > 0.12 else 0.0
         if art == "granalie":
             netz, K = self.g_granalien[s.form], skaliere(k)
+        elif art == "klumpen":                            # Alkalimetalle schmelzen auf dem Wasser zur Kugel
+            if s.stoff in g.inhalt.auf_wasser or f.dichte < 1 and g.inhalt.v_wasser() > 1:
+                netz, K, rau = self.g_kugel, skaliere(k, k * 0.85, k), 0.22
+            else:
+                netz, K, rau, metall = self.g_steine[s.form], skaliere(k), 0.5, 0.6
+        elif art == "folie":
+            netz, K, rau = self.g_steine[s.form], skaliere(k * 1.15, k * 0.7, k), 0.24
         elif art == "brocken":
             netz, K, muster, rau = self.g_steine[s.form], skaliere(k), 2.0, 0.6
         elif art == "band":
@@ -975,14 +1035,15 @@ class Zeichner:
             v.render()
             for x in (v, vbo, ibo):
                 x.release()
+        self._scherben(labor)
         # Flammen
         c.copy_framebuffer(self.szene, self.fbo)
         self.fbo.use()
         c.enable_only(c.BLEND | c.CULL_FACE)
         c.blend_func = c.ONE, c.ONE
         self.t_tiefe.use(1)
-        for M, fl, fa in self.flammen:
-            self.setze(self.p_flamme, uM=f4(M), uMi=f4(np.linalg.inv(M)), uFl=tuple(float(x) for x in fl), uFaerb=tuple(float(x) for x in fa), uTiefe=1, uVPi=f4(VPi))
+        for M, fl, fa, kern in self.flammen:
+            self.setze(self.p_flamme, uKern=float(kern), uM=f4(M), uMi=f4(np.linalg.inv(M)), uFl=tuple(float(x) for x in fl), uFaerb=tuple(float(x) for x in fa), uTiefe=1, uVPi=f4(VPi))
             self.g_flamme.render()
         # Dampf, Funken, Tropfen
         c.enable_only(c.DEPTH_TEST | c.BLEND)
@@ -992,6 +1053,27 @@ class Zeichner:
         self.fbo.depth_mask = True
         c.copy_framebuffer(self.szene, self.fbo)
         self._nachbearbeiten(labor, ziel_fbo, w, h, frei)
+
+    def _scherben(self, labor):
+        """Alle Glasscherben als ein Netz, neu gebaut nur solange sie fliegen."""
+        c = self.ctx
+        if not labor.scherben:
+            return
+        kenn = (id(labor), labor.scherben_stand, len(labor.scherben))
+        if self.scherben_vao is None or self.scherben_vao[0] != kenn:
+            if self.scherben_vao is not None:
+                for x in self.scherben_vao[1:]:
+                    x.release()
+            D = []
+            for p, _v, R, _a, k, form, _r in labor.scherben:
+                V, N = self.scherbenformen[form]
+                D.append(np.hstack([V * k @ R.T + p, N @ R.T]))
+            vbo = c.buffer(np.vstack(D).astype(np.float32).tobytes())
+            self.scherben_vao = (kenn, vbo, c.vertex_array(self.p_glas, [(vbo, "3f4 3f4", "in_pos", "in_norm")]))
+        c.disable(c.CULL_FACE)
+        self._glas_werte(np.eye(4), dict(ton=(0.55, 0.66, 0.68, 0.16)))
+        self.scherben_vao[2].render()
+        c.enable(c.CULL_FACE)
 
     def _feld(self, glas, gef, VP):
         """Bildausschnitt einer Gerätegruppe in Bildschirmkoordinaten."""
@@ -1087,7 +1169,7 @@ class Zeichner:
         self.setze(self.p_fl, uM=f4(M), uMi=f4(np.linalg.inv(M)), uVPi=f4(VPi), uSchritte=self.schritte, uSzene=0, uTiefe=1, uProfil=2, uFeld=3, uY0=float(form.y0), uY1=float(form.y1), uR=float(form.rmax),
                    uFeldH=float(getattr(st, "H", 1.0)), uOben=tuple(float(x) for x in o), uLagen=(float(h_satz), float(h_w), float(max(h_o, h_w)), float(max(h_s, h_o, h_w))),
                    uWelle=float(b.welle), uWirbel=float(b.wirbel), uTrueb=float(tr), uEmulsion=float(i.emulsion if vo > 0.05 else 0), uLeucht=float(i.leuchten), uSiede=float(i.siedet), uGasNebel=float(nebel),
-                   uSicht=float(sicht), uGlitzer=float(glitzer), uTruebF=linear(ft), uSatzF=linear(ft), uOel=(0.02, 0.075, 0.62), uSchaumF=linear(b.schaum_farbe), uGasF=tuple(float(x) for x in gasf), uSkal=float(skal))
+                   uSicht=float(sicht), uGlitzer=float(glitzer), uTruebF=linear(ft), uSatzF=linear(ft), uOel=i.oelfarbe(), uSatzGlut=float(min(1.0, i.glut)), uSchaumF=linear(b.schaum_farbe), uGasF=tuple(float(x) for x in gasf), uSkal=float(skal))
         c.enable(c.CULL_FACE)
         c.cull_face = "back"
         c.disable(c.BLEND)
@@ -1176,3 +1258,23 @@ def nz_stab(z, M, laenge):
 
 
 __all__ = ["Zeichner", "Kamera", "TYPEN"]
+
+
+def _scherbe(saat):
+    """Dünnes, unregelmäßiges Glasstück als Dreiecksliste (Punkte, Normalen)."""
+    z = np.random.default_rng(saat + 3)
+    n = 4 + saat % 3
+    w = np.sort(np.linspace(0, 2 * math.pi, n, endpoint=False) + z.uniform(-0.5, 0.5, n))
+    r = z.uniform(0.55, 1.15, n)
+    O = np.c_[r * np.cos(w), np.full(n, 0.05), r * np.sin(w)]
+    U = O * [1, -1, 1]
+    V, N = [], []
+    for i in range(n):
+        j = (i + 1) % n
+        for d in ((O[0], O[j], O[i]), (U[0], U[i], U[j]), (O[i], O[j], U[j]), (O[i], U[j], U[i])):
+            f = np.cross(d[1] - d[0], d[2] - d[0])
+            l = np.linalg.norm(f)
+            if l > 1e-6:
+                V += d
+                N += [f / l] * 3
+    return np.array(V), np.array(N)

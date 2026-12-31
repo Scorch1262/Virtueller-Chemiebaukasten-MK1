@@ -19,7 +19,7 @@ from .bausteine import Diagramm, Farbfeld, GeraeteKachel, Karte, MengenFenster, 
 from .chemie import RAUM, Inhalt
 from .geraete import GERAETE_GRUPPEN, TYPEN
 from .labor import Gasprobe, Labor, Schaubild, Schuetteln, umfuellen, zugabe
-from .stoffe import CHEMIKALIEN, FEST, GASE, GRUPPEN, INDIKATOREN, TEILCHEN, einheit
+from .stoffe import CHEMIKALIEN, FEST, GASE, GIFTIG, GRUPPEN, INDIKATOREN, TEILCHEN, einheit
 from .versuche import NACH_KEY, VERSUCHE, Spieler
 
 TEMPI = (1, 2, 5, 10, 30, 100)
@@ -501,6 +501,7 @@ class Hauptfenster(QMainWindow):
 
     def aufwischen(self):
         self.labor.pfuetzen.clear()
+        self.labor.scherben.clear()
         d = self.labor.partikel.d
         d[d[:, 9] == 4, 8] = 0
         self.sage("Tisch gewischt")
@@ -699,6 +700,7 @@ class Hauptfenster(QMainWindow):
             if ziel in self.labor.geraete:
                 self.merke()
                 zugabe(self.labor, ziel, key, m, k)
+                self.labor.pruefe(ziel)
         f.bestaetigt.connect(los)
         self._oeffne_popup(f, pos)
 
@@ -716,6 +718,7 @@ class Hauptfenster(QMainWindow):
             if a in self.labor.geraete and b in self.labor.geraete:
                 self.merke()
                 umfuellen(self.labor, a, b, m)
+                self.labor.pruefe(b)
         f.bestaetigt.connect(los)
         self._oeffne_popup(f, pos)
 
@@ -810,6 +813,8 @@ class Hauptfenster(QMainWindow):
             knoepfe += [("Filter leeren", self.ausleeren)]
         if g.inhalt is not None and k not in ("trichter", "buerette", "tropf", "scheide") or k == "kolbenprober":
             knoepfe += [("Glimmender Span", lambda: self._span(False)), ("Brennender Span", lambda: self._span(True))]
+            if g.inhalt is not None:
+                knoepfe += [("Flamme abdecken", lambda: (self.merke(), self.labor.abdecken(g)))]
         if k == "kolbenprober":
             knoepfe += [("Ausleeren", self.ausleeren)]
         if k == "gasab":
@@ -925,7 +930,7 @@ class Hauptfenster(QMainWindow):
             sp = i.spezies()
             vl = max(i.v_wasser() / 1000, 1e-9)
             for k, x in i.n.items():
-                if k in ("H2O", "EtOH", "Oel"):
+                if k in TEILCHEN and TEILCHEN[k].fluessig:
                     t = TEILCHEN[k]
                     if x * t.M > 0.01:
                         zeilen.append((t.name, t.formel, f"{z_(x * t.M / t.fluessig, 1)} ml", 3e3 + x * t.M))
@@ -944,6 +949,9 @@ class Hauptfenster(QMainWindow):
                 for n, f_, c in (("Hydronium-Ionen", "H⁺", sp.H), ("Hydroxid-Ionen", "OH⁻", sp.OH)):
                     if c > 1e-4:
                         zeilen.append((n, f_, f"{z_(c, 4 if c < 0.01 else 3)} mol/l", 1e3 + c))
+            for k, x in g.bild.kopf.items():              # Gase über dem Inhalt
+                if x > 0.015:
+                    zeilen.append(((f"<span style='color:{T.ROT}'>{GASE[k][0]}</span>" if k in GIFTIG else GASE[k][0]) + " (Gas)", GASE[k][1], f"{z_(x * 100, 0)} % im Gasraum", 5e3 + x))
             zeilen.sort(key=lambda q: -q[3])
             akt = []
             for k in i.aktiv:
@@ -1097,14 +1105,16 @@ class Hauptfenster(QMainWindow):
     def hilfe(self):
         z = [("Gerät auf den Tisch", "aus der Liste ziehen oder anklicken"), ("Teile verbinden", "ans andere Gerät ziehen, freie Anschlüsse leuchten auf"),
              ("Chemikalie zugeben", "auf ein Gefäß ziehen, Menge wählen"), ("Umfüllen", "Gefäß auf ein anderes ziehen oder „Umfüllen …“"),
+             ("Anzünden", "Gefäß anklicken, „Brennender Span“"), ("Flamme löschen", "Gefäß anklicken, „Flamme abdecken“"),
              ("Kamera", "freie Fläche oder rechte Maustaste ziehen, Mausrad zoomt, Umschalt verschiebt"), ("Nah heran", "Doppelklick oder F"),
-             ("Drehen, Entfernen", "R, Entf"), ("Pause, Licht, Kamera zurück", "Leertaste, L, H"), ("Rückgängig, Vollbild", f"{T.STRG}Z, F11")]
+             ("Drehen, Entfernen", "R, Entf"), ("Pause, Licht, Kamera zurück", "Leertaste, L, H"), ("Rückgängig, Vollbild", f"{T.STRG}Z, F11"), ("Scherben und Pfützen", "„Aufwischen“ oben rechts")]
         self._dialog("Bedienung", "<h3>Bedienung</h3><table cellspacing=0>" + "".join(f"<tr><td style='padding:4px 18px 4px 0;color:{T.AMBER}'>{a}</td><td style='padding:4px 0'>{b}</td></tr>" for a, b in z)
                      + "</table>").exec()
 
     def info(self):
         self._dialog("Über dieses Programm", f"<h3>{APP_NAME} · v{__version__}</h3><p>Virtuelles Chemielabor. Alles wird auf diesem Rechner berechnet, es werden keine Daten übertragen.</p>"
                      f"<p style='color:{T.AMBER}'>Die Rechnung ist vereinfacht und dient der Veranschaulichung. Sie ist keine Anleitung für echte Versuche: Mengen, Gefahren und Schutzmaßnahmen gehören dort zu einer Fachkraft.</p>"
+                     "<p>Sprengstoffe, Kampfstoffe und Drogen sind nicht enthalten. Kennt das Programm für eine Mischung keine Reaktion, steht das im Laborjournal.</p>"
                      f"<p style='color:{T.GEDAEMPFT}'>Qt 6 / PySide6 (LGPL 3) · NumPy (BSD) · ModernGL (MIT)<br>Grafik: {self.sicht.zeichner.info['GL_RENDERER'] if self.sicht.zeichner else 'keine'}</p>").exec()
 
     def _gl_fehler(self, text):

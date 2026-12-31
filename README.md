@@ -1,4 +1,4 @@
-# Chemie-Labor-MK1 · v1.0.0
+# Chemie-Labor-MK1 · v1.1.0
 
 Virtuelles Chemielabor in 3D als lokales Programm für Windows (eine einzelne exe) und Mac mit Apple-Chip, keine Web-App.
 Aus Glasgeräten einen Aufbau zusammenstecken, Chemikalien zugeben und zusehen, was passiert: Flüssigkeiten ziehen Schlieren,
@@ -15,6 +15,10 @@ Daten übertragen.
 
 ![Neun der Versuche](docs/versuche.png)
 
+**Freie Reaktionen außerhalb der Versuche:**
+
+![Neun freie Reaktionen](docs/reaktionen.png)
+
 > **Wichtig:** Die Rechnung ist vereinfacht und dient der Veranschaulichung. Sie ist keine Anleitung für echte Versuche. Dort
 > gehören Mengen, Gefahren und Schutzmaßnahmen in die Hand einer Fachkraft.
 
@@ -27,6 +31,8 @@ Daten übertragen.
 | Teile verbinden | Gerät an ein anderes ziehen, passende Anschlüsse leuchten auf und rasten ein |
 | Chemikalie zugeben | Unter **Chemikalien** auf ein Gefäß ziehen, Menge und Konzentration wählen |
 | Umfüllen | Gefäß auf ein anderes ziehen oder **Umfüllen …** |
+| Anzünden und löschen | Gefäß anklicken: **Brennender Span** zündet, **Flamme abdecken** erstickt das Feuer |
+| Aufräumen | **Aufwischen** entfernt Pfützen und Scherben, **Rückgängig** holt ein zersprungenes Glas zurück |
 | Einstellen | Gerät anklicken: Gas, Luft, Temperatur, Rührer, Hahn, Höhe, Kippen, Spannung |
 | Gas auffangen | **Stopfen mit Gasableitung** aufsetzen, **Schlauch führen zu …** und Ziel anklicken |
 | Kamera | Freie Fläche oder rechte Maustaste ziehen, Mausrad zoomt, Umschalt verschiebt, Doppelklick geht nah heran |
@@ -67,28 +73,38 @@ Programm den Tisch.
 | Silberspiegel | Traubenzucker reduziert Silber-Ionen, das Reagenzglas wird zum Spiegel. |
 | Magnesium verbrennen | Gleißend weißes Licht und weißes Magnesiumoxid. |
 
-## 35 Geräte und 71 Chemikalien
+## 35 Geräte und 120 Chemikalien
 
 - **Glasgeräte:** Becherglas 100 ml, Becherglas 250 ml, Becherglas 600 ml, Erlenmeyerkolben 100 ml, Erlenmeyerkolben 250 ml, Erlenmeyerkolben 500 ml, Rundkolben 250 ml, Rundkolben 500 ml, Dreihalskolben 500 ml, Reagenzglas, Messzylinder 100 ml, Messkolben 250 ml, Kristallisierschale, Abdampfschale, Porzellantiegel, Bürette 50 ml, Scheidetrichter 250 ml, Tropftrichter 100 ml, Trichter mit Filterpapier, Destillieraufsatz, Liebigkühler, Vorstoß, Stopfen mit Gasableitung, Gummistopfen, Kolbenprober 100 ml
 - **Aufbau:** Stativ mit Klemme, Reagenzglasständer, Dreifuß mit Keramiknetz
 - **Wärme & Strom:** Bunsenbrenner, Heizplatte mit Magnetrührer, Netzgerät mit Elektroden, Magnesiastäbchen
 - **Messen:** Thermometer, pH-Meter, Laborwaage
 
-Die Chemikalien sind sortiert nach Haushalt, Säuren & Basen, Lösungen, Salze, Metalle & Stücke, Indikatoren & Farben.
+Die Chemikalien sind sortiert nach Haushalt, Säuren & Basen, Lösungen, Salze, Metalle & Stücke, Oxide &
+Nichtmetalle, Indikatoren & Farben.
 
 ## Was gerechnet wird
 
 - **Lösungen:** pH-Wert aus der Ladungsbilanz mit schwachen Säuren und Basen, Löslichkeit und Fällung über Löslichkeitsprodukte,
   Komplexe, sechs Indikatoren, Farbe aus Konzentration und Schichtdicke
-- **Reaktionen:** Metalle in Säure, Verdrängung edlerer Metalle, Gasentwicklung, Katalyse, Redoxreaktionen, Elektrolyse,
-  Chemolumineszenz, Verbrennung von Magnesium
+- **Reaktionen beliebiger Mischungen:** Das Programm fragt keine Liste fertiger Paare ab, sondern wendet Regeln an.
+  - Redoxreaktionen in Lösung aus 24 Halbreaktionen und ihren Potentialen, die Gleichung setzt das Programm selbst zusammen
+  - Metalle in Säuren, Laugen, Salpetersäure, konzentrierter Schwefelsäure und Salzlösungen nach der Spannungsreihe
+  - Alkalimetalle in Wasser, Branntkalk, Carbid, Oxide in Säure und Lauge
+  - Verbrennung, Zersetzung in der Hitze, Metalle mit Schwefel, Iod, Chlorgas und Metalloxiden
+  - Gase, die entweichen, sich lösen oder miteinander reagieren, zündfähige Gemische, brennende Flüssigkeiten
+- **Gefahren:** Giftige Gase ziehen als farbige Schwaden über den Tisch, Alkalimetalle verpuffen, heißes Öl und Wasser ergeben
+  einen Feuerball, Glas zerspringt. Eine Warnung im Bild und das Laborjournal erklären, was passiert ist.
 - **Wärme:** Lösungs- und Reaktionswärme, Brenner, Heizplatte, Wasserbad, Verdunsten, Sieden von Ethanol-Wasser-Gemischen
 - **Bewegung:** 3D-Strömung in jedem Gefäß (Schlieren, Rührwirbel, Wärmeströmung), Gießen nach Neigung und Füllhöhe, Schwappen,
   Blasen, Absetzen, Schaum, Dampf, Kristallwachstum
 
-**Grenzen:** Es laufen nur die eingebauten Reaktionen ab, unbekannte Kombinationen mischen sich einfach. Jedes Gefäß ist chemisch
-gut durchmischt gerechnet, die Schlieren sind eine Darstellung darüber. Geschwindigkeiten sind auf gute Sichtbarkeit eingestellt.
-Heftige und gefährliche Versuche sind absichtlich nicht enthalten.
+**Grenzen:** Alle Reaktionen der Chemie kann kein Programm abbilden. Gerechnet wird, was sich aus den Regeln oben für die 120
+Chemikalien ergibt. Passiert nichts, sagt das Laborjournal, ob wirklich keine Reaktion zu erwarten ist, ob erst Hitze oder eine
+Zündung nötig ist oder ob nur **keine Reaktion hinterlegt** ist. Letzteres gilt vor allem für organische Stoffe mit starken
+Oxidationsmitteln und heißt nicht, dass die Mischung in echt harmlos wäre. Sprengstoffe, Kampfstoffe und Drogen sind nicht
+enthalten. Jedes Gefäß ist chemisch gut durchmischt gerechnet, die Schlieren sind eine Darstellung darüber. Geschwindigkeiten sind
+auf gute Sichtbarkeit eingestellt.
 
 ## Bauen mit GitHub Actions
 
@@ -118,7 +134,8 @@ Chemie-Labor-MK1.py       Startdatei
 Chemie-Labor-MK1.spec     Bauplan für exe und Mac-App
 chemielabor/              Programm
   stoffe.py                 Stoffdaten und Chemikalienregal
-  chemie.py                 Gleichgewichte, Reaktionen, Wärme
+  chemie.py                 Gleichgewichte, Reaktionen der Versuche, Wärme
+  reaktionen.py             allgemeine Regeln für beliebige Mischungen, Feuer und Gase
   stroemung.py              3D-Strömung im Gefäß
   geraete.py, netz.py       Glas- und Laborgeräte als 3D-Modelle
   labor.py                  Laborwelt, Verbindungen, Animationen

@@ -14,7 +14,7 @@ from . import thema as T
 from .bausteine import MIME
 from .geraete import TYPEN
 from .labor import TISCH, Labor
-from .stoffe import CHEMIKALIEN
+from .stoffe import CHEMIKALIEN, GASE
 from .zeichner import Kamera, Zeichner
 
 
@@ -553,6 +553,12 @@ class Ansicht3D(QOpenGLWidget):
                 self._schild(p, r.center().x(), r.top() - 10, self.kurztext(self.unter_maus))
         if self.modus:
             self._schild(p, W / 2, 48, [self.modus, "Esc bricht ab"], T.TEAL)
+        gift, feuer = self.labor.gefahren()
+        if gift or feuer:
+            z = ["⚠ " + " · ".join((["Feuer"] if feuer else []) + (["Giftiges Gas"] if gift else []))]
+            if gift:
+                z.append(", ".join(f"{GASE[k][0]} ({GASE[k][1]})" for k in gift))
+            self._schild(p, W / 2, 52 + (46 if self.modus else 0), z, T.ROT)
         if not self.labor.geraete and not self._abwurf:
             fo = QFont(self.font())
             fo.setPointSizeF(12)

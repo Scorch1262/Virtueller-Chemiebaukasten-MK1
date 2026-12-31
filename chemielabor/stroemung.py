@@ -70,6 +70,8 @@ class Stroemung:
         d2 = ((self.gx * self.R - ort[0]) ** 2 + (self.gz * self.R - ort[1]) ** 2) / r0 ** 2 + ((self.gy - yy) * self.H / max(r0 * 1.3, self.dy * 1.2)) ** 2
         w = np.exp(-d2) * self.maske
         k = np.nonzero(w > 0.02)[0]
+        if not len(k):
+            return
         q = (w[k] * staerke).astype(np.float32)[:, None]
         A = self.A
         A[k, :3] += (np.asarray(farbe, np.float32) - A[k, :3]) * q

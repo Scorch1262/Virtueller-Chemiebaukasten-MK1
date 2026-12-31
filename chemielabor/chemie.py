@@ -13,7 +13,13 @@ KW = 1e-14
 GASVOL = 24465.0                          # ml je mol bei 25 °C
 RAUM = 22.0                               # Raumtemperatur in °C
 LADUNG = {k: t.ladung for k, t in TEILCHEN.items() if t.ladung and k not in SCHWACH and k not in HYDROXO}
-FLUESSIG = ("H2O", "EtOH", "Oel")
+FLUESSIG = ("H2O", "EtOH", "Glyc", "H2SO4", "Oel", "Bzn")
+OBEN = ("Oel", "Bzn")                     # schwimmen auf dem Wasser
+MISCHBAR = {"H2O": 18.07, "EtOH": 58.4, "Glyc": 73.1, "H2SO4": 53.3}   # ml je mol
+WAERME = {"H2O": 75.3, "EtOH": 112.0, "Glyc": 221.0, "H2SO4": 139.0, "Oel": 1750.0, "Bzn": 225.0}   # J je mol und K
+# Namen der protonierten Formen schwacher Säuren nach Zahl der H⁺
+FORMEN = {"CO3": {1: "HCO3", 2: "CO2"}, "NH3": {1: "NH4"}, "Ac": {1: "HAc"}, "SO3": {1: "HSO3", 2: "H2SO3"}, "S2": {1: "HS", 2: "H2S"},
+          "ClO": {1: "HClO"}, "Nit": {1: "HNO2"}, "CrO4": {1: "HCrO4"}}
 LN10 = math.log(10)
 WASSER_FARBE = (0.0022, 0.0007, 0.0003)
 
@@ -100,6 +106,19 @@ class Inhalt:
         self.schwebe = 0.0                # Anteil des feinen Feststoffs, der gerade aufgewirbelt ist
         self.emulsion = 0.0               # Öl fein verteilt, 0..1
         self.nh3_geb = 0.0                # an Kupfer/Silber gebundenes Ammoniak in mol
+        self.kopf = {}                    # Gase über dem Inhalt (Anteile), setzt die Laborwelt
+        self.luftraum = 200.0             # ml Gasraum
+        self.offen = True
+        self.brand = {}                   # laufende trockene Reaktionen: Schlüssel -> Fortschritt
+        self.feuer = 0.0                  # brennende Flüssigkeit, 0..1
+        self.glut = 0.0                   # glühender Feststoff, 0..1
+        self.lohe = None                  # sichtbare Flamme: [Höhe, Luft, (r, g, b, a), Stärke]
+        self.ereignisse = []              # (Art, Stärke, Angaben) für die Laborwelt
+        self.uhr = {}                     # Verzögerungen einzelner Reaktionen
+        self.dunst = {}                   # Gas von der Oberfläche in ml, ohne Blasen
+        self.flaeche = 20.0               # Flüssigkeitsoberfläche in cm²
+        self.gasflamme = None             # Gas, das an der Öffnung brennt
+        self.auf_wasser = {}              # brennende Alkalimetalle: Stoff -> Flammenstärke
         self.gas = {}                     # seit dem letzten Abholen entstandenes Gas in ml
         self.dampf = {}                   # verdampft, in mol
         self.aktiv = {}                   # laufende Vorgänge: Schlüssel -> Stärke 0..1
@@ -132,7 +151,7 @@ class Inhalt:
 
     def v_wasser(self):
         """Volumen der wässrigen Phase in ml (gelöste Salze zählen grob mit)."""
-        v = self["H2O"] * 18.07 + self["EtOH"] * 58.4
+        v = sum(self.n.get(k, 0.0) * m for k, m in MISCHBAR.items())
         if v < 1e-6:
             return 0.0
         return v + 12.0 * sum(x for k, x in self.n.items() if k in TEILCHEN and k not in FLUESSIG)
@@ -142,7 +161,12 @@ class Inhalt:
         return k == "NaAc" and self.auskristallisiert.get(k, 0.0) > 1e-4
 
     def v_oel(self):
-        return self["Oel"] * 880.0 / 0.92
+        return self["Oel"] * 880.0 / 0.92 + self["Bzn"] * 100.2 / 0.684
+
+    def trocken_loesung(self):
+        """Fast kein Wasser in der Flüssigkeit (konzentrierte Schwefelsäure, Glycerin, Alkohol): Salze lösen sich darin nicht."""
+        rest = self["EtOH"] * 58.4 + self["Glyc"] * 73.1 + self["H2SO4"] * 110.0
+        return rest > 0 and rest > 1.9 * self["H2O"] * 18.07
 
     def v_fest_fein(self):
         """Schüttvolumen von Pulver und Niederschlag in ml."""
@@ -175,9 +199,11 @@ class Inhalt:
 
     def kapazitaet(self):
         """Wärmekapazität in J/K."""
-        c = self.huelle + self["H2O"] * 75.3 + self["EtOH"] * 112.0 + self["Oel"] * 1750.0
+        c = self.huelle
         for k, x in self.n.items():
-            if k in FEST:
+            if k in WAERME:
+                c += x * WAERME[k]
+            elif k in FEST:
                 c += x * FEST[k].M * (2.1 if k == "Eis" else 0.8)
         return max(c, 4.0)
 
@@ -243,13 +269,8 @@ class Inhalt:
         for k, m, z, prot in schwach:
             su = 1.0 + sum(_exp10(lg - j * ph) for j, lg in prot)
             frei[k] = m / su                             # ganz deprotonierte Form
-            if k == "CO3":
-                frei["HCO3"] = m * _exp10(prot[0][1] - ph) / su
-                frei["CO2"] = m * _exp10(prot[1][1] - 2 * ph) / su
-            elif k == "NH3":
-                frei["NH4"] = m - m / su
-            elif k == "Ac":
-                frei["HAc"] = m - m / su
+            for j, name in FORMEN.get(k, {}).items():
+                frei[name] = m * _exp10(prot[j - 1][1] - j * ph) / su
         sp = Spezies(ph, h, oh, frei)
         for k, m, z, bet in metalle:
             b = [(j, _exp10(lg + j * (ph - 14.0))) for j, lg in bet]
@@ -304,6 +325,7 @@ class Inhalt:
         p.n = {k: x for k, x in portion.items() if x > 0}
         if not p.n:
             return 0.0
+        reaktionen.vor_zugabe(self, p)
         h1, o1 = self.wasserstoffionen()
         h2, o2 = p.wasserstoffionen()
         (s1, b1), (s2, b2) = self._puffer(), p._puffer()
@@ -351,7 +373,7 @@ class Inhalt:
         fw = nw / vw if vw > 0 else 0.0
         fo = no / vo if vo > 0 else 0.0
         for k in list(self.n):
-            if k == "Oel":
+            if k in OBEN:
                 f = fo
             elif k in FEST:
                 f = fw * self.schwebe * feststoff if FEST[k].form != "stueck" else 0.0
@@ -393,12 +415,19 @@ class Inhalt:
             for i in range(3):
                 a[i] += e[i] * c
         cl, t = self.c("Cl"), self.t
+        zieht = self._ausgeschuettelt()
         for k in self.n:
             tl = TEILCHEN.get(k)
             if tl is None or not any(tl.farbe):
                 continue
             c = self.n[k] / v * 1000
-            if k == "Cu" and sp.cu_nh3 > 0:
+            if k in ("I2", "Br2"):
+                c *= 1 - zieht
+            if k == "CrO4":                               # gelbes Chromat <-> oranges Dichromat
+                h = sp.frei.get("HCrO4", 0.0)
+                plus((0.2, 120.0, 900.0), h)
+                c = max(c - h, 0.0)
+            elif k == "Cu" and sp.cu_nh3 > 0:
                 plus((36.0, 17.0, 1.6), c * sp.cu_nh3)
                 c *= 1 - sp.cu_nh3
             elif k == "Co":
@@ -418,6 +447,27 @@ class Inhalt:
         for k, (_n, tab) in INDIKATOREN.items():
             if k in self.n:
                 plus(_interp(tab, sp.ph), self.n[k] / v * 50)
+        return tuple(a)
+
+    def _ausgeschuettelt(self):
+        """Anteil von Iod und Brom, der im Benzin auf dem Wasser steckt."""
+        if self["Bzn"] <= 0:
+            return 0.0
+        vb = self["Bzn"] * 146.5
+        return min(1.0, self.emulsion + self.ruehren + self.uhr.get("ausschuetteln", 0.0)) * 90 * vb / (90 * vb + max(self.v_wasser(), 0.1))
+
+    def oelfarbe(self):
+        """Absorption der oberen Schicht je cm."""
+        v = self.v_oel()
+        if v <= 0:
+            return (0.0, 0.0, 0.0)
+        f = self["Oel"] * 880.0 / 0.92 / v
+        a = [0.02 * f + 0.001, 0.075 * f + 0.001, 0.62 * f + 0.002]
+        z = self._ausgeschuettelt()
+        for k, e in (("I2", (300.0, 900.0, 160.0)), ("Br2", (2.0, 45.0, 210.0))):
+            c = self[k] * z / v * 1000
+            for i in range(3):
+                a[i] += e[i] * c * 0.10
         return tuple(a)
 
     def trueb(self):
@@ -448,6 +498,11 @@ class Inhalt:
                 del self.aktiv[k]
         self.leuchten *= math.exp(-dt / 1.5)
         self.brennt = max(0.0, self.brennt - dt * 0.8)
+        self.glut = max(0.0, self.glut - dt * 0.35)
+        if self.lohe is not None:
+            self.lohe[3] -= dt * 1.6
+            if self.lohe[3] <= 0:
+                self.lohe = None
         if not self.n:
             return
         v = self.v_wasser()
@@ -455,19 +510,23 @@ class Inhalt:
         if v > 0.05:
             self._loesen_und_faellen(dt)
             self._reaktionen(dt, sauerstoff)
+            reaktionen.nass(self, dt)
             self._entgasen(dt)
+        reaktionen.gasraum(self, dt)
+        reaktionen.trocken(self, dt)
+        reaktionen.feuer(self, dt)
         self._trocken(dt)
         self._eis(dt)
         self._absetzen(dt)
         if self.emulsion > 0:
-            self.emulsion = max(0.0, self.emulsion - dt * (0.004 if self["Tensid"] > 1e-4 else 0.05))
+            self.emulsion = max(0.0, self.emulsion - dt * (0.004 if self["Tensid"] > 1e-4 else 0.05 if self["Oel"] > 0 else 0.14))
 
     def _iap(self, f, sp):
         p = 1.0
         for k, z in f.ionen.items():
             c = sp.frei.get(k, 0.0)
             if f.oh < 0:
-                c = sp.frei.get({"CO3": "HCO3", "NH3": "NH4"}.get(k, k), c)
+                c = sp.frei.get({"CO3": "HCO3", "NH3": "NH4", "CrO4": "HCrO4"}.get(k, k), c)
             if c <= 0:
                 return 0.0
             p *= c ** z
@@ -497,7 +556,7 @@ class Inhalt:
     def _loesen_und_faellen(self, dt):
         v = self.v_wasser() / 1000
         ruehr = 1 + 3 * self.ruehren
-        if v < 3e-4:                                     # fast trocken: hier entscheidet nur noch das Eindampfen
+        if v < 3e-4 or self.trocken_loesung():           # fast trocken: hier entscheidet nur noch das Eindampfen
             return
         for k, f in FEST.items():
             if not f.ionen or (self.garten and f.oh > 0 and f.pKL is not None):
@@ -573,6 +632,8 @@ class Inhalt:
 
     def _reaktionen(self, dt, luft):
         n = self.n
+        if self["H2SO4"] > 0.5 * self["H2O"]:            # konzentrierte Schwefelsäure: siehe reaktionen.py
+            return
         v = self.v_wasser() / 1000
         heiss = math.exp(0.05 * (min(self.t, 105) - 25))
         ruehr = 1 + 2 * self.ruehren
@@ -582,7 +643,7 @@ class Inhalt:
         # Metalle in Säure
         for me, ion, k, name, dh, sym in (("Mg_s", "Mg", 0.55, "Magnesium", -467, "Mg"), ("Zn_s", "Zn", 0.010, "Zink", -153, "Zn"),
                                           ("Fe_s", "Fe2", 0.0018, "Eisen", -89, "Fe")):
-            if me in n and sp.H > 2e-4:
+            if me in n and sp.H > 2e-4 and not (self.c("NO3") > 0.3 and sp.H > 0.2):
                 f = 1.0
                 if me in self.belag:                     # Lokalelement: etwas Kupfer beschleunigt
                     f = 2.5
@@ -702,7 +763,7 @@ class Inhalt:
                            "Traubenzucker reduziert die Silber-Ionen: Metallisches Silber legt sich als Spiegel an die Glaswand.")
         # Silicatflocken (die Röhren im chemischen Garten wachsen in labor.py aus den Kristallen)
         if "SiO3" in n:
-            for k in ("Cu", "Co", "Ni", "Fe3", "Fe2", "Ca", "Mg", "Ba", "Pb", "Zn", "Al"):
+            for k in ("Cu", "Co", "Ni", "Fe3", "Fe2", "Ca", "Mg", "Ba", "Pb", "Zn", "Al", "Sr", "Mn", "Cr3", "Sn2", "Ag"):
                 if k in n:
                     x = min(n[k], n["SiO3"])
                     x = self._umsatz(x * min(0.6, 2 * dt), {k: 1, "SiO3": 1}, {"MSilT" if self.garten else "MSil": 1}, 0, 0.9)
@@ -726,8 +787,9 @@ class Inhalt:
                 self.add("CO3", -c * v * min(0.5, dt * 0.0004 * (1 + 4 * self.ruehren)))
         if "NH3" in self.n:
             c = self.spezies().frei.get("NH3", 0.0)
-            x = c * v * dt * 4e-5 * math.exp(0.05 * (self.t - 25))
-            self.add("NH3", -min(x, 0.2 * self["NH3"]))
+            x = min(c * v * dt * 4e-5 * math.exp(0.05 * (self.t - 25)) * (1 + max(c - 4, 0)), 0.2 * self["NH3"])
+            self.add("NH3", -x)
+            self.dunst["NH3g"] = self.dunst.get("NH3g", 0.0) + x * GASVOL
 
     def gas_einleiten(self, art, ml):
         """Gas perlt durch die Flüssigkeit. Rückgabe: ml, die oben wieder herauskommen."""
@@ -746,16 +808,25 @@ class Inhalt:
             return ml - x * GASVOL
         if art == "O2" or art == "Luft":
             self.add("O2aq", min(mol * 0.05, max(0.0, (1.2e-3 if art == "O2" else 2.6e-4) * v - self["O2aq"])))
-        if art in ("SO2", "NH3g"):
-            return ml * 0.1
+        ein = reaktionen.GAS_LOESEN.get(art)
+        if ein is not None:                               # gut lösliche oder reagierende Gase
+            teile, anteil, satt, gl, tx = ein
+            stoff = next(iter(teile))
+            platz = max(0.0, satt * v - self[stoff] / teile[stoff]) if satt else mol
+            x = min(mol * anteil, platz)
+            for k, z in teile.items():
+                self.add(k, z * x)
+            if x > 1e-8:
+                self.melde("ein:" + art, 0.4, gl, tx)
+            return ml - x * GASVOL
         return ml
 
     def _trocken(self, dt):
         """Vorgänge ohne Flüssigkeit bei großer Hitze."""
-        if "CuSO4w" in self.n and self["H2O"] > 1e-5 and self.t < 100:
+        if "CuSO4w" in self.n and self["H2O"] > 1e-5 and self.t < 100 and self["H2SO4"] < 1e-5:
             self._umsatz(self["CuSO4w"] * min(0.8, 1.2 * dt) + 1e-6, {"H2O": 5, "CuSO4w": 1}, {"CuSO4H": 1}, -78, 0.9)
             self.melde("hydrat", 0.8, "CuSO₄ + 5 H₂O → CuSO₄·5H₂O", "Das weiße Kupfersulfat nimmt Wasser auf, wird blau und heiß. So weist man Wasser nach.")
-        if self.v_wasser() > 0.4:
+        if self.v_wasser() > 0.4 or self.v_oel() > 0.4:
             return
         for k in ("CuSO4H", "CuSO4k"):
             if k in self.n and self.t > 95:
@@ -772,12 +843,17 @@ class Inhalt:
             self.gas_frei("CO2", x)
             if x > 0:
                 self.melde("natronzerfall", 0.6, "2 NaHCO₃ → Na₂CO₃ + H₂O↑ + CO₂↑", "Natron zersetzt sich beim Erhitzen, darum geht Kuchen auf.")
-        if "Mg_s" in self.n and (self.t > 620 or self.brennt > 0):
-            x = self._umsatz(max(self.n["Mg_s"] * 0.35, 2e-4) * dt, {"Mg_s": 1}, {"MgO": 1}, 0, 1.0)
-            if x > 0:
-                self.brennt = 1.0
-                self.t = min(self.t + x * 2.5e5 / self.kapazitaet(), 1100)
-                self.melde("mgbrennt", 1.0, FEST["MgO"].gleichung, FEST["MgO"].text)
+        for mg, r in (("Mg_s", 0.35), ("Mg_p", 1.4)):
+            if mg in self.n and (self.t > 620 or self.brennt > 0):
+                co2 = self.kopf.get("CO2", 0.0) > 0.5
+                x = self._umsatz(max(self.n[mg] * r, 2e-4) * dt, {mg: 1}, {"MgO": 1} | ({"C_p": 0.5} if co2 else {}), 0, 1.0)
+                if x > 0:
+                    self.brennt = 1.0
+                    self.t = max(self.t, min(self.t + x * 2.5e5 / self.kapazitaet(), 1100))
+                    if co2:
+                        self.melde("mgco2", 1.0, "2 Mg + CO₂ → 2 MgO + C", "Magnesium brennt sogar in Kohlenstoffdioxid weiter, dabei bleibt schwarzer Kohlenstoff zurück.")
+                    else:
+                        self.melde("mgbrennt", 1.0, FEST["MgO"].gleichung, FEST["MgO"].text)
 
     def _eis(self, dt):
         if "Eis" not in self.n or self.t <= 0.05:
@@ -818,14 +894,28 @@ class Inhalt:
         verlust = kuehlung * (1 + 0.004 * max(self.t - 100, 0))
         self.t += (watt - verlust * (self.t - umgebung)) / c * dt
         nw, ne = self["H2O"], self["EtOH"]
-        if nw + ne < 1e-5:
+        if nw + ne < 1e-5 and self["Bzn"] <= 0:
             return
-        xe = ne / (nw + ne)
+        xe = ne / max(nw + ne, 1e-9)
+        if self["Bzn"] > 0 and self.t > 98:
+            x = min(self["Bzn"], (self.t - 98) * c / 31700)
+            self.add("Bzn", -x)
+            self.waerme(-x * 31700)
+            self.kopf["Bzng"] = min(0.6, self.kopf.get("Bzng", 0.0) + x * 24465 / max(self.luftraum, 50))
+            self.siedet = max(self.siedet, 0.6)
+            self.melde("sieden", 0.6, "flüssig → gasförmig", "Das Benzin siedet bei 98 °C und bildet leicht entzündlichen Dampf.")
+        if self["H2SO4"] > 0.5 * nw:
+            if self.t > 100 and nw > 0:                   # etwas Wasser entweicht aus der heißen Säure
+                self._verdampfen(0.0, min(nw * 0.1, nw * 0.0004 * (self.t - 100) * dt))
+            self.t = min(self.t, 335.0)
+            return
         if self.t > 40 and v > 0:                        # Verdunsten
             pe, pw = dampf_gleichgewicht(xe, min(self.t, 105.0))
             r = 2.1e-8 * (1 + 3 * self.siedet) * dt * 12
             xw, xa = min(nw * 0.2, r * pw), min(ne * 0.2, r * pe)
             self._verdampfen(xa, xw)
+        if nw + ne < 1e-5:
+            return
         tb = self.siedetemperatur()
         if self.t > tb:
             q = (self.t - tb) * self.kapazitaet()
@@ -838,13 +928,19 @@ class Inhalt:
             mol = min(q / h, (nw + ne) * 0.5)
             self._verdampfen(min(ne, mol * ye), min(nw, mol * (1 - ye)))
             if nw + ne > 1e-3:
-                self.t = max(tb, self.t) if self.volumen() < 0.3 else tb
+                if self.volumen() >= 0.3 and mol >= q / h * 0.999:   # sonst verdampft weniger, als Wärme da ist (heißes Öl)
+                    self.t = tb
+                self.t = max(tb, self.t)
                 self.siedet = min(1.0, max(self.siedet, mol / dt * 220 + 0.25))
                 self.melde("sieden", 0.6, "flüssig → gasförmig",
                            f"Die Flüssigkeit siedet bei {tb:.0f} °C, die Temperatur bleibt stehen, solange sie verdampft.")
 
     def siedetemperatur(self):
         nw, ne = self["H2O"], self["EtOH"]
+        if self["H2SO4"] > 0.5 * nw:                      # konzentrierte Schwefelsäure siedet erst weit über 300 °C
+            return 335.0 if self["H2SO4"] > 2 * nw else 180.0
+        if self["Glyc"] > nw + ne:
+            return 290.0 if self["Glyc"] > 6 * nw else 140.0
         if nw + ne < 1e-6:
             return 1e9
         xe = round(ne / (nw + ne), 4)
@@ -863,31 +959,44 @@ class Inhalt:
             self.dampf["H2O"] = self.dampf.get("H2O", 0) + wasser
         self.waerme(-(ethanol * 38600 + wasser * 40700))
         # Reste ohne Wasser auskristallisieren lassen
-        if self["H2O"] < 2e-3 and self["EtOH"] < 1e-3:
+        if self["H2O"] < 2e-3 and self["EtOH"] < 1e-3 and self["H2SO4"] < 1e-4 and self["Glyc"] < 1e-4:
             self._eintrocknen()
 
     def _eintrocknen(self):
         """Letzter Rest Wasser ist weg: gelöste Salze werden fest."""
-        for k, f in FEST.items():
-            if f.ionen and f.kf > 0 and all(self.n.get(i, 0) > 0 for i in f.ionen):
-                x = min(self.n[i] / z for i, z in f.ionen.items())
-                self.add(k, x)
-                for i, z in f.ionen.items():
-                    self.add(i, -z * x)
-        for k in [k for k in self.n if k in TEILCHEN and k not in ("Oel",)]:
+        lauge = max(sum(x * TEILCHEN[k].ladung for k, x in self.n.items() if k in TEILCHEN), 0.0)   # was die Ionen nicht ausgleichen, ist OH⁻
+        salze = [(k, f) for k, f in FEST.items() if f.ionen and f.kf > 0]
+        # zuerst schwer lösliche und neutrale Salze, dann saure, zuletzt Hydroxide aus übriger Lauge
+        for stufe in (lambda f: f.oh == 0, lambda f: f.oh < 0, lambda f: f.oh > 0):
+            for k, f in salze:
+                if stufe(f) and all(self.n.get(i, 0) > 0 for i in f.ionen):
+                    x = min(self.n[i] / z for i, z in f.ionen.items())
+                    if f.oh > 0 and f.pKL is None:
+                        x = min(x, lauge / f.oh)
+                    if x <= 0:
+                        continue
+                    self.add(k, x)
+                    for i, z in f.ionen.items():
+                        self.add(i, -z * x)
+        for k in [k for k in self.n if k in TEILCHEN and k not in OBEN and k not in ("Glyc", "H2SO4")]:
             del self.n[k]
         self._sp = None
 
     # ------------------------------------------------------------------ Speichern
     def als_dict(self):
         return {"n": {k: float(f"{x:.6g}") for k, x in self.n.items()}, "t": round(self.t, 2), "schwebe": round(self.schwebe, 3),
-                "spiegel": round(self.spiegel, 3), "belag": {k: list(v) for k, v in self.belag.items()}, "gemeldet": sorted(self.gemeldet)}
+                "spiegel": round(self.spiegel, 3), "feuer": round(self.feuer, 2), "brand": sorted(self.brand), "belag": {k: list(v) for k, v in self.belag.items()}, "gemeldet": sorted(self.gemeldet)}
 
     def aus_dict(self, d):
         self.n = {k: float(x) for k, x in d.get("n", {}).items() if (k in TEILCHEN or k in FEST or k in INDIKATOREN) and x > 0}
         self.t = float(d.get("t", RAUM))
         self.schwebe = float(d.get("schwebe", 0))
         self.spiegel = float(d.get("spiegel", 0))
+        self.feuer = float(d.get("feuer", 0))
+        self.brand = {str(k): 1.0 for k in d.get("brand", [])}
         self.belag = {k: (v[0], float(v[1])) for k, v in d.get("belag", {}).items()}
         self.gemeldet = set(d.get("gemeldet", []))
         self._sp = self._alt = None
+
+
+from . import reaktionen  # noqa: E402  braucht Inhalt und die Konstanten von oben

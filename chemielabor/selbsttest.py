@@ -58,6 +58,32 @@ def pruefen(schreibe):
     soll("Gas im Kolbenprober nachgewiesen", any("Knallgas" in j["titel"] for j in s.labor.journal))
     s = spiele("elefant")
     soll("Schaum quillt über", len(s.labor.partikel.aktive()) > 60, f"{len(s.labor.partikel.aktive())} Flocken")
+    # freie Reaktionen außerhalb der Versuche
+    from . import reaktionen
+    from .labor import zugabe
+
+    def frei(z, sek):
+        i = misch(*z)
+        for _ in range(int(sek * 15)):
+            i.schritt(1 / 15)
+            i.heizen(0, 1 / 15)
+        return i
+    soll("Freie Reaktion: Kupfer in Salpetersäure", frei([("kupfer", 4), ("hno3", 30, 14.0)], 20)["Cu"] > 0.02)
+    soll("Freie Reaktion: Chlorreiniger und Säure", "chlorgas" in frei([("naclo", 40, 0.7), ("hcl", 20, 1.0)], 3).gemeldet)
+    i = frei([("eisenp", 5), ("schwefel", 3)], 1)
+    reaktionen.zuenden(i)
+    for _ in range(300):
+        i.schritt(1 / 15)
+    soll("Freie Reaktion: Eisen und Schwefel", i["FeS"] > 0.06)
+    knall = Labor()
+    g = knall.neu("becher250")
+    zugabe(knall, g, "wasser", 120)
+    zugabe(knall, g, "natrium", 5)
+    for _ in range(1200):
+        knall.schritt(1 / 30)
+        if g not in knall.geraete:
+            break
+    soll("Zu viel Natrium zerreißt das Glas", len(knall.scherben) > 10)
     d = s.labor.als_dict()
     l = Labor()
     l.aus_dict(d)
@@ -109,6 +135,13 @@ def pruefen(schreibe):
         p = [b.pixelColor(int(b.width() * x), int(b.height() * y)) for x in np.linspace(0.05, 0.95, 25) for y in np.linspace(0.05, 0.95, 25)]
         h = np.array([(q.red(), q.green(), q.blue()) for q in p], float)
         soll("3D-Bild gezeichnet", h.mean() > 12 and h.std() > 8, f"Helligkeit {h.mean():.0f}, Streuung {h.std():.0f}")
+        l = f.labor
+        l.scherben, l.scherben_stand, l.feuerbaelle = knall.scherben, knall.scherben_stand, [[np.array([0.0, 6.0, 0.0]), 0.1, 1.0, (1.0, 0.6, 0.1, 0.5)]]
+        g = l.neu("abdampf", 20, 6)
+        g.inhalt.zugeben(chemikalie_portion("ethanol", 30))
+        reaktionen.zuenden(g.inhalt)
+        warte(0.6)
+        soll("Feuer und Scherben gezeichnet", g.inhalt.feuer > 0 and z.scherben_vao is not None)
         soll("Keine OpenGL-Fehler", z.ctx.error == "GL_NO_ERROR")
     f.close()
     warte(0.2)

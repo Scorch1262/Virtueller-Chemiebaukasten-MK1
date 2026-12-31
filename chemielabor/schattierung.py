@@ -150,7 +150,7 @@ uniform sampler2D uSzene,uTiefe,uProfil; uniform sampler3D uFeld;
 uniform float uY0,uY1,uR,uFeldH;       // Innenraum, Höhe des Strömungsfelds
 uniform vec3 uOben; uniform vec4 uLagen; // Höhen entlang uOben: Bodensatz, Wasser, Öl, Schaum
 uniform float uWelle,uWirbel,uTrueb,uEmulsion,uLeucht,uSiede,uGasNebel,uSicht,uGlitzer;
-uniform vec3 uTruebF,uSatzF,uOel,uSchaumF,uGasF; uniform float uSkal;
+uniform vec3 uTruebF,uSatzF,uOel,uSchaumF,uGasF; uniform float uSkal,uSatzGlut;
 
 float profil(float y){ return texture(uProfil,vec2(clamp((y-uY0)/(uY1-uY0),0.,1.),.5)).r; }
 float wellen(vec3 p, float r){
@@ -172,9 +172,10 @@ int phase(vec3 p, out float R){
 vec2 zellen(vec3 p){ vec3 i=floor(p),f=fract(p); float a=9.,b=9.; for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){ vec3 g=vec3(x,y,z);
   vec3 o=vec3(zuf(i+g),zuf(i+g+17.),zuf(i+g+31.)); float d=length(g+o-f); if(d<a){b=a;a=d;} else if(d<b) b=d; } return vec2(a,b); }
 vec3 schaum(vec3 p, vec3 n){ vec2 c=zellen(p*vec3(4.2,4.2,4.2)); vec2 e=zellen(p*9.+5.); float k=smoothstep(.0,.16,c.y-c.x)*.75+smoothstep(0.,.2,e.y-e.x)*.25;
-  float l=.62+.38*max(dot(normalize(mat3(uM)*n),uSonne),0.); return uSchaumF*(.52+.48*k)*l*(.86*uHell+.02)+uLampeF*.03; }
+  float l=.62+.38*max(dot(normalize(mat3(uM)*n),uSonne),0.); return uSchaumF*((.52+.48*k)*l*(.86*uHell+.02)+uLampeF*.03); }
 vec3 bodensatz(vec3 p, vec3 n){ vec3 m=normalize(n+(vec3(rausch(p*7.),rausch(p*7.+3.),rausch(p*7.+8.))-.5)*.8); float l=.40+.62*max(dot(normalize(mat3(uM)*m),uSonne),0.);
-  float g=uGlitzer*pow(rausch(p*22.+floor(uZeit*3.)*.0),14.)*5.; return uSatzF*(.80+.35*rausch(p*13.))*l*uHell*.95+g*vec3(1.,.95,.8)*uHell+uLampeF*uSatzF*.05; }
+  float g=uGlitzer*pow(rausch(p*22.+floor(uZeit*3.)*.0),14.)*5.; vec3 e=vec3(0.); if(uSatzGlut>.01){ float k=fbm(p*2.6+vec3(0,-uZeit*.6,uZeit*.3)); e=mix(vec3(1.,.16,.02),vec3(1.,.62,.22),k)*uSatzGlut*(.5+2.6*k*k); }
+  return uSatzF*(.80+.35*rausch(p*13.))*l*uHell*.95+g*vec3(1.,.95,.8)*uHell+uLampeF*uSatzF*.05+e; }
 void main(){
   vec2 uv=gl_FragCoord.xy/uRes;
   vec3 ro=(uMi*vec4(uAuge,1.)).xyz, d=vLok-ro; float t0=length(d); vec3 rd=d/t0;
@@ -266,7 +267,7 @@ void main(){
 FLAMME_V = GLAS_V
 FLAMME_F = KOPF + GEMEINSAM + """
 in vec3 wPos,wN,lPos; out vec4 aus; uniform mat4 uMi; uniform vec4 uFl; // Höhe, Luft, Deckel, Stärke
-uniform vec4 uFaerb; uniform sampler2D uTiefe; uniform mat4 uVPi; uniform vec2 uRes;
+uniform vec4 uFaerb; uniform float uKern; uniform sampler2D uTiefe; uniform mat4 uVPi; uniform vec2 uRes;   // uKern: Brenner mit Innenkegel, 0 = freie Flamme
 void main(){
   vec3 ro=(uMi*vec4(uAuge,1.)).xyz, rd=normalize(lPos-ro); float t0=length(lPos-ro);
   float a=dot(rd.xz,rd.xz), b=dot(ro.xz,rd.xz), c=dot(ro.xz,ro.xz)-(uFl.z>0.?26.:3.6); float D=b*b-a*c; if(D<0.) discard;
@@ -282,11 +283,12 @@ void main(){
     float Ra=.74*(1.+.55*hy)*pow(max(1.-hy,0.),.55)*(1.+.12*auf);          // äußerer Kegel
     float schale=exp(-pow((r-Ra*.86)/(.13+.10*hy),2.)); float fuell=smoothstep(Ra,Ra*.4,r);
     float hi=H*.42; float Ri=.66*max(1.-p.y/hi,0.); float kern=p.y<hi*1.03?exp(-pow((r-Ri)/.085,2.)):0.;
-    vec3 blau=vec3(.10,.22,1.)*schale*.42*(1.-.5*hy)+vec3(.10,.16,.6)*fuell*.10+vec3(.15,.75,1.)*kern*1.9*(1.-auf);
+    vec3 blau=vec3(.10,.22,1.)*schale*.42*(1.-.5*hy)+vec3(.10,.16,.6)*fuell*.10+vec3(.15,.75,1.)*kern*1.9*(1.-auf)*uKern;
     float gelbR=smoothstep(Ra*1.12,Ra*.25,r+.25*(rausch(f*1.6)-.5)); vec3 gelb=mix(vec3(1.,.42,.06),vec3(1.,.80,.36),gelbR)*gelbR*1.7*smoothstep(-.05,.35,y)*(1.-smoothstep(.75,1.1,y+.3*(rausch(f*2.)-.5)));
     gelb+=vec3(.05,.12,.8)*fuell*smoothstep(.22,0.,y)*.5;
     vec3 e=mix(gelb,blau,smoothstep(.25,.75,l));
-    if(uFaerb.a>.01){ float g=smoothstep(2.6,4.2,p.y)*smoothstep(Ra*1.05,Ra*.2,r); e=mix(e,vec3(0.),g*.4*uFaerb.a)+uFaerb.rgb*g*2.3*uFaerb.a; }
+    if(uFaerb.a>.01){ float g=smoothstep(2.6*uKern-.01,4.2*uKern+.8*(1.-uKern),p.y)*smoothstep(Ra*1.05,Ra*.2,r); float u=1.-uKern; e=mix(e,vec3(0.),g*mix(.4,.90,u)*uFaerb.a)+mix(uFaerb.rgb,uFaerb.rgb*uFaerb.rgb,u)*g*mix(2.3,1.35,u)*uFaerb.a; }
+    e*=mix(smoothstep(1.,.62,y),1.,uKern);
     col+=e*dt; }
   aus=vec4(col*uFl.w*.95,0.); }"""
 

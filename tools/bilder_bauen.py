@@ -156,7 +156,55 @@ W = Image.new("RGB", (480 * 3 + 16, 360 * 3 + 16), (20, 23, 28))
 for i, x in enumerate(B):
     W.paste(x, ((i % 3) * 488, (i // 3) * 368))
 W.save(os.path.join(AUS, "versuche.png"), optimize=True)
-# 5. Animation: Gießen, Fällung, Schaum
+# 5. Übersicht freier Reaktionen
+from chemielabor import reaktionen  # noqa: E402
+from chemielabor.stoffe import FEST  # noqa: E402
+
+
+def frei(gefaesse, sek, zuende=None, danach=0.0, halt=None):
+    """Tisch mit fertigen Mischungen: [(Gerät, x, z, [(Stoff, Menge, Konz.)], Temperatur)]."""
+    l = Labor()
+    for typ, x, z, stoffe, *t0 in gefaesse:
+        g = l.neu(typ, x, z)
+        for k, m, *c in stoffe:
+            p = chemikalie_portion(k, m, *c)
+            st = next(iter(p))
+            if st in FEST and FEST[st].form == "stueck":
+                l.stuecke_einwerfen(g, st, p[st])
+            else:
+                g.inhalt.zugeben(p)
+        if t0:
+            g.inhalt.t = t0[0]
+    for _ in range(int(sek * 30)):
+        l.schritt(1 / 30)
+        if halt and halt(l):
+            break
+    if zuende:
+        for g in l.geraete:
+            reaktionen.zuenden(g.inhalt, zuende)
+    for _ in range(int(danach * 30)):
+        l.schritt(1 / 30)
+    return l
+
+
+frei_tafel = [
+    (frei([("becher250", 0, 0, [("hno3", 40, 14.0), ("kupfer", 6)])], 2.6), ((0, 7, 0), 36, 0.0, 0.2)),
+    (frei([("becher250", 0, 0, [("zucker", 40), ("h2so4k", 40)])], 20), ((0, 9.5, 0), 44, 0.0, 0.22)),
+    (frei([("tiegel", 0, 0, [("fe2o3", 8), ("alup", 2.7)], 950)], 0.35), ((0, 7, 0), 40, 0.0, 0.25)),
+    (frei([("schale", 0, 0, [("wasser", 150), ("pp", 2), ("kalium", 0.25)])], 1.3), ((0, 4.5, 0), 28, 0.0, 0.38)),
+    (frei([("abdampf", x, 0, [("ethanol", 30)] + ([(k, 1)] if k else [])) for x, k in ((-11, "srcl2"), (0, None), (11, "cucl2"))], 0.8, 800, 1.2), ((0, 6, 0), 44, 0.0, 0.25)),
+    (frei([("becher600", 0, 0, [("wasser", 300), ("natrium", 5)])], 30, None, 0.16, lambda l: l.feuerbaelle), ((0, 9, 0), 58, 0.0, 0.26)),
+    (frei([("erlen250", -7, 0, [("iods", 6)], 190), ("abdampf", 9, 0, [("alup", 1), ("iods", 9)], 120)], 2.2), ((0, 6.5, 0), 42, 0.0, 0.26)),
+    (frei([("erlen250", 0, 0, [("naclo", 60, 1.8), ("hcl", 30, 3.0)])], 4), ((0, 7.5, 0), 40, 0.0, 0.18)),
+    (frei([("abdampf", 0, 0, [("nh4cr", 12)])], 0.2, 800, 3.5), ((0, 6, 0), 36, 0.0, 0.42))]
+W = Image.new("RGB", (480 * 3 + 16, 360 * 3 + 16), (20, 23, 28))
+for i, (l, kam) in enumerate(frei_tafel):
+    W.paste(bild(l, kam, 960, 720).resize((480, 360), Image.LANCZOS), ((i % 3) * 488, (i // 3) * 368))
+W.save(os.path.join(AUS, "reaktionen.png"), optimize=True)
+print("reaktionen.png")
+if "--nur-reaktionen" in sys.argv:
+    os._exit(0)
+# 6. Animation: Gießen, Fällung, Schaum
 R = []
 l = Labor()
 a, b = l.neu("becher250", -13, 0), l.neu("becher250", 4, 0)

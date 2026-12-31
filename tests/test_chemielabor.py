@@ -1,6 +1,7 @@
 """Prüft Chemie, Geometrie, Laborwelt und alle geführten Versuche. Aufruf: python -m unittest discover -s tests -v"""
 import math
 import os
+import re
 import sys
 import unittest
 
@@ -10,7 +11,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from chemielabor import netz as nz  # noqa: E402
 from chemielabor.chemie import Inhalt, siedepunkt  # noqa: E402
 from chemielabor.geraete import TYPEN  # noqa: E402
-from chemielabor.labor import Labor, umfuellen, zugabe  # noqa: E402
+from chemielabor import reaktionen as rk  # noqa: E402
+from chemielabor.labor import Gasprobe, Labor, umfuellen, zugabe  # noqa: E402
 from chemielabor.stoffe import CHEMIKALIEN, FEST, GRUPPEN, TEILCHEN, chemikalie_portion  # noqa: E402
 from chemielabor.versuche import VERSUCHE, Spieler  # noqa: E402
 
@@ -169,6 +171,150 @@ class Chemie(unittest.TestCase):
         self.assertAlmostEqual(j.masse(), i.masse(), delta=0.01)
 
 
+def atome(formel):
+    """Zählt Elemente und Ladung einer Formel wie [Fe(CN)₆]⁴⁻ oder CuSO₄·5H₂O."""
+    formel = formel.rstrip("↑↓")
+    m = re.search("([⁰¹²³⁴⁵⁶⁷⁸⁹]*)([⁺⁻])$", formel)
+    q = 0
+    if m:
+        z = m.group(1).translate(str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789"))
+        q = int(z or 1) * (1 if m.group(2) == "⁺" else -1)
+        formel = formel[:m.start()]
+    aus = {"q": q}
+    for teil in formel.translate(str.maketrans("₀₁₂₃₄₅₆₇₈₉[]", "0123456789()")).split("·"):
+        f = re.match(r"\d+", teil)
+        faktor, teil = int(f.group(0)) if f else 1, teil[f.end():] if f else teil
+        stapel = [{}]
+        for a, n, auf, zu, m in re.findall(r"([A-Z][a-z]?)(\d*)|(\()|(\))(\d*)", teil):
+            if a:
+                stapel[-1][a] = stapel[-1].get(a, 0) + int(n or 1)
+            elif auf:
+                stapel.append({})
+            else:
+                for k, x in stapel.pop().items():
+                    stapel[-1][k] = stapel[-1].get(k, 0) + x * int(m or 1)
+        for k, x in stapel[0].items():
+            aus[k] = aus.get(k, 0) + faktor * x
+    return aus
+
+
+def ausgeglichen(gleichung):
+    seiten = []
+    for seite in gleichung.split(" → "):
+        summe = {}
+        for teil in seite.split(" + "):
+            m = re.match(r"(?:(\d+) )?(\S+)$", teil.strip())
+            for k, x in atome(m.group(2)).items():
+                summe[k] = summe.get(k, 0) + int(m.group(1) or 1) * x
+        seiten.append({k: x for k, x in summe.items() if x})
+    return seiten[0] == seiten[1], seiten
+
+
+class FreieReaktionen(unittest.TestCase):
+    """Regeln für beliebige Mischungen aus reaktionen.py."""
+
+    def pruefe(self, gleichung):
+        ok, seiten = ausgeglichen(gleichung)
+        self.assertTrue(ok, f"{gleichung}: {seiten}")
+
+    def test_gleichungen_aus_halbreaktionen_gehen_auf(self):
+        n = 0
+        for ox, partner in rk.OXIDATION.items():
+            for red in partner:
+                for ph in (0.0, 13.0):
+                    self.pruefe(rk.verbinde(rk.PAARE[ox], rk.PAARE[red], ph)[4])
+                    n += 1
+        for k, m in rk.METALLE.items():
+            for ox in ("NO3k", "NO3v", "Fe3", "Cl2", "Br2", "I2", "MnO4s"):
+                self.pruefe(rk.verbinde(rk.PAARE[ox], rk.P({m.ion: 1}, {k: 1}, m.z, m.E), 0.0)[4])
+                n += 1
+        self.assertGreater(n, 250)
+
+    def test_feste_gleichungen_gehen_auf(self):
+        for r in rk.REGELN:
+            self.pruefe(r.gl)
+        for tafel in (rk.MIT_WASSER, rk.IN_SAEURE, rk.IN_LAUGE):
+            for e in tafel.values():
+                self.pruefe(e[-2])
+
+    def test_faellungen_gehen_auf(self):
+        for k, f in FEST.items():
+            if f.pKL is not None and " → " in f.gleichung:
+                self.pruefe(f.gleichung)
+
+    def test_paare_quer_durchs_regal(self):
+        """Jede siebte Zweiermischung: rechnet stabil, und zu jeder gibt es eine Aussage."""
+        keys = list(CHEMIKALIEN)
+        paare = [(a, b) for i, a in enumerate(keys) for b in keys[i + 1:]][::7]
+        reagiert = 0
+        for a, b in paare:
+            i = misch(*[(k, min(CHEMIKALIEN[k].menge, 40)) for k in (a, b)])
+            for _ in range(24):
+                i.schritt(1 / 8)
+                i.heizen(0, 1 / 8)
+            self.assertTrue(all(math.isfinite(x) and x >= 0 for x in i.n.values()), (a, b))
+            self.assertTrue(-60 < i.t < 2300, (a, b, i.t))
+            reagiert += any(not m[0].startswith("loesen:") for m in i.meldungen)
+            self.assertTrue(all(rk.beurteile(i)), (a, b))
+        self.assertGreater(reagiert, len(paare) * 0.13)
+
+    def erwarte(self, zutaten, schluessel, sekunden=20, **k):
+        i = misch(*zutaten, **k)
+        gas = lauf(i, sekunden, 1 / 15)
+        self.assertIn(schluessel, i.gemeldet, (zutaten, i.gemeldet))
+        return i, gas
+
+    def test_bekannte_reaktionen(self):
+        self.erwarte([("cuso4l", 20, 0.5), ("kil", 30, 1.0)], "redox:CuI:I2")
+        i, _ = self.erwarte([("kcr2o7", 1), ("h2so4", 40, 1.0), ("ethanol", 5)], "redox:CrO4:EtOH", 200)
+        self.assertGreater(i["Cr3"], 20 * i["CrO4"])
+        i, gas = self.erwarte([("kupfer", 4), ("hno3", 30, 14.0)], "loest:NO3k:Cu_s")
+        self.assertGreater(gas["NO2"], 500)
+        self.erwarte([("nagel", 3), ("hno3", 20, 14.0)], "passiv:Fe_s")
+        i, gas = self.erwarte([("alu", 1), ("naoh", 50, 3.0)], "lauge:Al_s", 60)
+        self.assertGreater(gas["H2"], 300)
+        self.erwarte([("naclo", 40, 0.7), ("hcl", 20, 1.0)], "chlorgas")
+        self.erwarte([("naclo", 40, 0.7), ("nh3", 20, 2.0)], "chloramin")
+        i, gas = self.erwarte([("wasser", 60), ("carbid", 3)], "wasser:CaC2")
+        self.assertGreater(gas["C2H2"], 200)
+        i, _ = self.erwarte([("zucker", 20), ("h2so4k", 20)], "kohle", 40)
+        self.assertGreater(i["C_p"], 0.4)
+        i, _ = self.erwarte([("wasser", 100), ("h2so4k", 20)], "verduennen", 10)
+        self.assertTrue(55 < i.t < 90, i.t)
+        self.erwarte([("cuso4l", 20, 0.1), ("naoh", 20, 1.0), ("zucker", 3)], "fehling", 40, t=85.0)
+        i, _ = self.erwarte([("baoh2", 16), ("nh4cl", 6)], "BaOH2+NH4Cl>BaCl2+NH3g", 30)
+        self.assertLess(i.t, 0)
+
+    def test_edle_metalle_reagieren_nicht_mit_salzsaeure(self):
+        for m in ("kupfer", "silber"):
+            i = misch(("hcl", 50, 3.0), (m, 3))
+            self.assertLess(lauf(i, 30, 1 / 15).get("H2", 0), 0.01)
+            self.assertIn("edler", rk.beurteile(i)[1])
+
+    def test_feststoffe_brauchen_zuendung(self):
+        i = misch(("eisenp", 5), ("schwefel", 3))
+        lauf(i, 5, 1 / 15)
+        self.assertEqual(i["FeS"], 0)
+        self.assertIn("FeS", rk.beurteile(i)[1])
+        self.assertTrue(rk.zuenden(i))
+        lauf(i, 30, 1 / 15)
+        self.assertGreater(i["FeS"], 0.07)
+
+    def test_alkohol_brennt_verduennt_nicht(self):
+        i = misch(("ethanol", 20))
+        self.assertIn("feuer:EtOH", rk.zuenden(i))
+        lauf(i, 20, 1 / 15)
+        self.assertLess(i["EtOH"], 0.9 * 20 * 0.01713)
+        self.assertEqual(rk.abdecken(i)[0], "Flamme erstickt")
+        self.assertEqual(rk.zuenden(misch(("ethanol", 10), ("wasser", 90))), [])
+
+    def test_nicht_hinterlegtes_wird_nicht_als_harmlos_gemeldet(self):
+        for z in ((("iods", 1), ("nh3", 20, 13.0)), (("hno3", 20, 14.0), ("glycerin", 5)), (("h2o2", 20, 9.8), ("ethanol", 20)), (("kno3", 5), ("schwefel", 2))):
+            i = misch(*z)
+            lauf(i, 5, 1 / 15)
+            self.assertEqual(rk.beurteile(i)[0], rk.UNBEKANNT, z)
+
+
 class Geometrie(unittest.TestCase):
     def test_normalen(self):
         for t in TYPEN.values():
@@ -259,6 +405,71 @@ class Laborwelt(unittest.TestCase):
             if s.eltern is None:
                 break
         self.assertIsNone(s.eltern)
+
+    def _lauf(self, l, s, bis=None):
+        for _ in range(int(s * 30)):
+            l.schritt(1 / 30)
+            if bis is not None and bis():
+                break
+
+    def test_zu_viel_natrium_zerreisst_das_glas(self):
+        l = Labor()
+        g = l.neu("becher250")
+        g.inhalt.zugeben(chemikalie_portion("wasser", 150))
+        stand = l.als_dict()
+        l.stuecke_einwerfen(g, "Na_s", 5 / 22.99)
+        self._lauf(l, 30, lambda: g not in l.geraete)
+        self.assertNotIn(g, l.geraete)
+        self.assertGreater(len(l.scherben), 10)
+        self._lauf(l, 5)
+        self.assertTrue(all(s[6] for s in l.scherben))
+        self.assertTrue(l.pfuetzen)
+        m = Labor()
+        m.aus_dict(stand)                                 # „Rückgängig“ stellt das Glas wieder her
+        self.assertAlmostEqual(m.geraete[0].inhalt.volumen(), 150, delta=1)
+
+    def test_knallgas_im_kolben(self):
+        l = Labor()
+        g = l.neu("erlen250")
+        g.inhalt.zugeben(chemikalie_portion("wasser", 10))
+        g.bild.kopf["H2"] = 0.3
+        l.ablaeufe.append(Gasprobe(g, True))
+        self._lauf(l, 4)
+        self.assertTrue(any("Knallgas" in j["titel"] for j in l.journal))
+        self.assertNotIn(g, l.geraete)
+
+    def test_wasser_in_brennendes_oel(self):
+        l = Labor()
+        g = l.neu("abdampf")
+        g.inhalt.zugeben(chemikalie_portion("oel", 50))
+        g.inhalt.t = 350
+        self._lauf(l, 2)
+        self.assertGreater(g.inhalt.feuer, 0)
+        zugabe(l, g, "wasser", 3)
+        self._lauf(l, 6)
+        self.assertTrue(any(j["titel"] == "Fettexplosion" for j in l.journal))
+
+    def test_hinweis_wenn_nichts_passiert(self):
+        l = Labor()
+        g = l.neu("becher250")
+        zugabe(l, g, "nacll", 50, 1.0)
+        self._lauf(l, 6)
+        zugabe(l, g, "kupfer", 4)
+        l.pruefe(g)
+        self._lauf(l, 9)
+        self.assertEqual([j["titel"] for j in l.journal if j["art"] == "hinweis"], ["Keine Reaktion"])
+
+    def test_brennendes_gefaess_speichern(self):
+        l = Labor()
+        g = l.neu("abdampf")
+        g.inhalt.zugeben(chemikalie_portion("ethanol", 40))
+        self._lauf(l, 1)
+        rk.zuenden(g.inhalt)
+        self._lauf(l, 1)
+        m = Labor()
+        m.aus_dict(l.als_dict())
+        self._lauf(m, 1)
+        self.assertGreater(m.geraete[0].inhalt.feuer, 0.3)
 
     def test_speichern_und_laden(self):
         for v in VERSUCHE:

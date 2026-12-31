@@ -9,13 +9,14 @@ import numpy as np
 from .chemie import GASVOL, RAUM, Inhalt
 from .geraete import KORK_HOEHE, TYPEN
 from .netz import drehe, verschiebe
-from .stoffe import CHEMIKALIEN, FEST, FLAMMEN, GASE, chemikalie_portion
+from . import reaktionen
+from .stoffe import BRENNGAS, CHEMIKALIEN, FEST, FLAMMEN, GASE, GIFTIG, chemikalie_portion
 from .stroemung import Stroemung
 
 G = 981.0
 TISCH = (62.0, 34.0)                      # halbe Breite und Tiefe der Arbeitsfläche
-STUECK_MASSE = {"granalie": 0.8, "brocken": 1.9, "band": 0.12, "nagel": 3.0, "draht": 4.0, "kristall": 0.5, "perle": 0.16, "wuerfel": 9.0}
-STUECK_GROESSE = {"granalie": 0.32, "brocken": 0.52, "band": 1.0, "nagel": 1.0, "draht": 1.0, "kristall": 0.42, "perle": 0.22, "wuerfel": 1.0}
+STUECK_MASSE = {"granalie": 0.8, "brocken": 1.9, "band": 0.12, "nagel": 3.0, "draht": 4.0, "kristall": 0.5, "perle": 0.16, "wuerfel": 9.0, "klumpen": 0.35, "folie": 0.25}
+STUECK_GROESSE = {"granalie": 0.32, "brocken": 0.52, "band": 1.0, "nagel": 1.0, "draht": 1.0, "kristall": 0.42, "perle": 0.22, "wuerfel": 1.0, "klumpen": 0.44, "folie": 0.42}
 GARTEN = {"CuSO4k": (0.35, 0.72, 0.86), "FeCl3": (0.72, 0.36, 0.08), "CoCl2": (0.30, 0.22, 0.72), "NiSO4": (0.35, 0.78, 0.42), "CaCl2k": (0.93, 0.95, 0.96)}
 
 
@@ -74,6 +75,10 @@ class Schaubild:
         self.warten, self.gleich = 0.0, None
         self.blasen_rest = 0.0
         self.gasrate = 0.0
+        self.kohle = 0.0                                  # ml Kohlenstoffschaum
+        self.saeule = 0.0                                 # Höhe der Säule über dem Rand in cm
+        self.mundflamme = None                            # brennendes Gas an der Öffnung: [Höhe, Luft, Farbe, Stärke]
+        self.schwaden = 0.0
 
 
 class Geraet:
@@ -96,6 +101,7 @@ class Geraet:
         self.salz = {}                                    # Magnesiastäbchen
         self.kondensat = []                               # Kühler: Warteschlange (Restzeit, Portion)
         self.kathode = 0.0                                # abgeschiedenes Kupfer in mol
+        self.pruefen = None                               # nach einer Zugabe: [Restzeit, gemeldete Vorgänge]
         self.tropfrest = 0.0
         self.M = np.eye(4)
 
@@ -207,7 +213,7 @@ class Strahl:
 
 class Partikel:
     """Freie Teilchen im Raum: Dampf, Funken, Tropfen, Pulver, Schaumflocken."""
-    ART = {"dampf": 0, "funke": 1, "tropfen": 2, "korn": 3, "schaum": 4, "rauch": 5}
+    ART = {"dampf": 0, "funke": 1, "tropfen": 2, "korn": 3, "schaum": 4, "rauch": 5, "schwaden": 7}
 
     def __init__(self, n=6000):
         self.n, self.z = n, np.random.default_rng(1)
@@ -241,6 +247,22 @@ class Partikel:
             w[:, 5] += self.z.normal(0, 14, m) * dt
             w[:, 6] += (1.1 + 0.2 * w[:, 6]) * dt
             q[ds] = w
+        sw = art == 7
+        if sw.any():                                      # schwere farbige Gase fließen über den Rand und kriechen über den Tisch
+            w = q[sw]
+            m = len(w)
+            w[:, 3:6] *= math.exp(-dt * 1.6)
+            w[:, 4] -= w[:, 15] * dt
+            w[:, 3] += self.z.normal(0, 16, m) * dt
+            w[:, 5] += self.z.normal(0, 16, m) * dt
+            unten = w[:, 1] < w[:, 6] * 0.55
+            w[unten, 4] = np.maximum(w[unten, 4], 0)
+            a = np.maximum(np.hypot(w[unten, 3], w[unten, 5]), 1e-3)
+            schub = np.maximum(7.0 - a, 0) * dt * 2.0
+            w[unten, 3] += w[unten, 3] / a * schub
+            w[unten, 5] += w[unten, 5] / a * schub
+            w[:, 6] += (0.75 + 0.10 * w[:, 6]) * dt
+            q[sw] = w
         sf = art == 4
         if sf.any():                                      # Schaum quillt, rutscht am Glas hinunter und breitet sich aus
             w = q[sf]
@@ -280,6 +302,9 @@ class Labor:
         self.partikel = Partikel()
         self.pfuetzen = []                                # [x, z, ml, Farbe]
         self.requisiten = []                              # Flasche, Löffel, Pipette während einer Animation
+        self.scherben = []                                # [Ort, Tempo, Drehung, Drehachse, Größe, Form, ruht]
+        self.scherben_stand = 0
+        self.feuerbaelle = []                             # [Ort, Alter, Größe, Farbe]
         self.journal = []
         self.blitz = 0.0
         self.knall = 0.0
@@ -454,7 +479,7 @@ class Labor:
         form = g.typ.form
         for k in range(n):
             s = STUECK_GROESSE.get(f.stueck, 0.4)
-            if f.stueck in ("brocken", "granalie", "kristall", "perle", "wuerfel"):
+            if f.stueck in ("brocken", "granalie", "kristall", "perle", "wuerfel", "klumpen", "folie"):
                 s *= (gramm / n / je) ** (1 / 3) * self.z.uniform(0.85, 1.15)
             self._stueck(g, stoff, s, form)
         g.inhalt.add(stoff, mol)
@@ -526,10 +551,17 @@ class Labor:
         self._heizquellen(dt, tempo)
         self.bewegt = 0
         for g in list(self.geraete):
+            if g not in self.geraete:                     # in diesem Bild zersprungen
+                continue
             if g.inhalt is not None:
                 self._gefaess(g, dt, tempo)
             else:
                 self._geraet(g, dt, tempo)
+        self._nachbarn(dt, tempo)
+        self._scherben_fallen(dt)
+        for f in self.feuerbaelle:
+            f[1] += dt
+        self.feuerbaelle = [f for f in self.feuerbaelle if f[1] < 1.1]
         self._fallendes(dt)
         for k in list(self.straehle):
             s = self.straehle[k]
@@ -561,6 +593,7 @@ class Labor:
                     if math.hypot(u[0] - p[0], u[2] - p[2]) < q.typ.form.rmax * 0.75 + 0.8 and -0.5 < u[1] - p[1] < best:
                         ziel, best = q, u[1] - p[1]
                 g.werte["treffer"] = float(best) if ziel is not None else 0.0
+                self._flamme_zuendet(g, ziel, dt)
                 if ziel is not None:
                     w = 560 * g.werte["gas"] * (0.42 + 0.58 * g.werte["luft"]) * math.exp(-max(best - 5, 0) / 9)
                     if ziel.typ.porzellan:
@@ -598,10 +631,13 @@ class Labor:
         # Chemie und Wärme in Teilschritten
         zdt = dt * tempo
         n = max(1, math.ceil(zdt / 0.17))
-        aktiv = i.n and (i.aktiv or w or abs(i.t - RAUM) > 0.3 or self.bild_nr % 6 == g.nr % 6)
+        i.kopf, i.luftraum, i.offen = b.kopf, max(form.voll - i.volumen() - i.v_stuecke(), 2.0), aufsatz is None
+        i.flaeche = math.pi * float(form.radius(form.hoehe(max(i.volumen(), 0.5)))) ** 2
+        rege = i.aktiv or w or i.brand or i.feuer > 0 or abs(i.t - RAUM) > 0.3
+        aktiv = i.n and (rege or self.bild_nr % 6 == g.nr % 6)
         farbe_vor = i.farbe() if i.n else None
         if aktiv or not i.n:
-            faktor = 1 if (i.aktiv or w or abs(i.t - RAUM) > 0.3) else 6
+            faktor = 1 if rege else 6
             for _ in range(n):
                 h = zdt / n * faktor
                 if i.n:
@@ -620,7 +656,11 @@ class Labor:
             for _ in range(2):
                 self.partikel.neu("funke", p, self.z.normal(0, 14, 3) + [0, 45, 0], 0.09, 0.7, (1, 0.97, 0.9))
             self.partikel.neu("rauch", p + [0, 1, 0], self.z.normal(0, 2, 3) + [0, 12, 0], 0.6, 3.0, (0.9, 0.9, 0.9), 0.35)
-        self._gasweg(g, gas, dt, tempo)
+        dunst = dict(i.dunst)
+        i.dunst.clear()
+        self._gasweg(g, gas, dt, tempo, dunst)
+        self._gasflamme(g, gas, dt, tempo)
+        self._schwaden(g, sum(gas.values()) + sum(dunst.values()), dt)
         self._dampfweg(g, dampf, dt, tempo)
         self._ausfluss(g, dt, tempo)
         self._bewegung(g, dt)
@@ -650,6 +690,16 @@ class Labor:
                 b.warten, b.gleich = 0.0, None
         else:
             b.farbe_alt = None
+        self._pruefen(g, dt, tempo)
+        if i.ereignisse:
+            liste = {}
+            for art, st, d in i.ereignisse:               # gleichartige Ereignisse der Teilschritte zusammenfassen
+                a = liste.get(art)
+                liste[art] = (st + a[0] if a and art == "kohle" else max(st, a[0] if a else 0), d)
+            i.ereignisse.clear()
+            for art, (st, d) in liste.items():
+                if g in self.geraete:
+                    self._ereignis(g, art, st, d, dt)
 
     def _bewegung(self, g, dt):
         """Schwappen durch Bewegung, Blasen steigen, Schaum zerfällt, Beschlag."""
@@ -695,11 +745,11 @@ class Labor:
                 b.welle = min(1.0, b.welle + 0.004 * oben.sum())
             b.blasen = q[~oben]
         halt = min(1.0, i.c("Tensid") / 0.004)
-        b.schaum *= math.exp(-dt / (0.9 + 70 * halt))
+        b.schaum *= math.exp(-dt / (0.9 + 70 * halt)) if b.kohle < 0.5 else 1.0
         if b.schaum < 0.02:
             b.schaum = 0.0
-        nass = 1.0 if i.siedet > 0.05 else 0.0
-        b.kondens += (min(1.0, nass + max(0, (i.t - 65) / 60) * (1 if v > 1 else 0)) - b.kondens) * dt * 0.12
+        nass = 1.0 if i.siedet > 0.05 and b.kohle < 0.5 else 0.0
+        b.kondens += (min(1.0, nass + max(0, (i.t - 65) / 60) * (1 if v > 1 and b.kohle < 0.5 else 0)) - b.kondens) * dt * 0.12
 
     def blubbern(self, g, ml, quelle, radius=0.10):
         """Neue Blasen im Gefäß. quelle: 'stuecke', 'ueberall', 'boden' oder ein Punkt (x, y, z)."""
@@ -735,23 +785,27 @@ class Labor:
         rad = radius * np.exp(self.z.normal(0, 0.35, n))
         b.blasen = np.vstack([b.blasen, np.c_[P, rad, 11 + 60 * rad].astype(np.float32)])
 
-    def _gasweg(self, g, gas, dt, tempo):
+    def _gasweg(self, g, gas, dt, tempo, dunst=None):
         i, b, form = g.inhalt, g.bild, g.typ.form
         ml = sum(gas.values())
         b.gasrate += (ml / max(dt, 1e-6) - b.gasrate) * min(1, dt * 3)
         v = i.volumen()
         if ml > 1e-6:
             haupt = max(gas, key=gas.get)
-            fest = [k for k in ("Zn_s", "Mg_s", "Fe_s", "Marmor") if i[k] > 0] if haupt in ("H2", "CO2") else []
+            fest = b.stuecke if haupt in ("H2", "CO2", "NO", "NO2", "C2H2") else []
             sicht = min(ml, 2.5) if tempo <= 2 else min(ml / tempo * 2, 2.5)
             self.blubbern(g, sicht, "stuecke" if fest else "boden" if i["MnO2"] > 0 else "ueberall", 0.07 if haupt == "H2" else 0.10)
             halt = min(1.0, i.c("Tensid") / 0.004)
             b.schaum += ml * (0.03 + 0.92 * halt)
             m = np.array(i.farbe()) * 0.25
-            b.schaum_farbe = tuple(np.exp(-m))
+            b.schaum_farbe = tuple(np.exp(-m)) if b.kohle < 0.5 else (0.035, 0.034, 0.036)
         # Schaum läuft über
         ueber = v + i.v_stuecke() + b.schaum - form.voll
-        if ueber > 0 and b.schaum > 0 and g.hand is None:
+        if ueber > 0 and b.kohle > 0.5:                   # die Kohlesäule wächst über den Rand hinaus
+            weg = min(ueber, b.schaum)
+            b.schaum -= weg
+            b.saeule = min(16.0, b.saeule + weg / (math.pi * max(form.rand, 0.6) ** 2 * 0.8))
+        elif ueber > 0 and b.schaum > 0 and g.hand is None:
             weg = min(ueber, b.schaum, 900 * dt)
             b.schaum -= ueber if ueber < b.schaum else b.schaum
             mund = g.mund()
@@ -769,6 +823,15 @@ class Labor:
             self.verschuetten(g.mund()[0] + form.rand, g.mund()[2], p)
         # Gasraum über der Flüssigkeit
         luftraum = max(form.voll - v, 2.0)
+        for k, x in (dunst or {}).items():                # von der Oberfläche, ohne Blasen
+            b.kopf[k] = min(1.0, b.kopf.get(k, 0.0) + x / luftraum)
+        for k in GIFTIG:
+            x = gas.get(k, 0.0) + (dunst or {}).get(k, 0.0)
+            if x > 0 and "gift:" + k not in i.gemeldet:
+                q = i.uhr["gift:" + k] = i.uhr.get("gift:" + k, 0.0) + x
+                if q > 4.0:
+                    i.gemeldet.add("gift:" + k)
+                    self.notiz(f"Giftiges Gas: {GASE[k][0]}", f"{GASE[k][1]} ist {GIFTIG[k]}. In echt nur im Abzug und nie zu Hause.", g, "warnung")
         for k, x in gas.items():
             for a in b.kopf:
                 b.kopf[a] *= max(0.0, 1 - x / luftraum)
@@ -788,8 +851,14 @@ class Labor:
                     b.kopf.clear()
         else:
             offen = 90 if ml < 1e-6 else 400              # Gas entweicht langsam aus dem offenen Gefäß
+            brennt = i.feuer > 0 or i.brand or b.mundflamme is not None
             for k in list(b.kopf):
-                tau = offen * (0.25 if k == "H2" else 2.0 if k == "CO2" else 1.0) * max(1.0, 2.0 / max(form.rand, 0.4))
+                rho = GASE[k][2]
+                tau = offen * (0.25 if rho < 0.5 else 0.6 if rho < 1.1 else 2.0 if k == "CO2" else 1.0) * max(1.0, 2.0 / max(form.rand, 0.4))
+                if k in ("EtOHg", "Bzng"):                # stellt sich nach dem Dampfdruck ein
+                    tau = 20.0
+                if brennt:                                # Auftrieb der Flamme zieht frische Luft nach
+                    tau = min(tau, 2.0)
                 b.kopf[k] *= math.exp(-dt * tempo / tau)
                 if b.kopf[k] < 0.002:
                     del b.kopf[k]
@@ -1017,6 +1086,307 @@ class Labor:
             if ml > 0.01 and not any(j["titel"] == "Etwas ist daneben gegangen" for j in self.journal[-6:]):
                 self.notiz("Etwas ist daneben gegangen", "Mit „Aufwischen“ verschwindet die Pfütze.", None, "warnung")
 
+    # ------------------------------------------------------------------ Feuer, Knall, giftige Schwaden
+    def pruefe(self, g):
+        """Nach einer Zugabe von Hand: Falls nichts passiert, sagt das Journal warum."""
+        i = g.inhalt
+        if i is not None:
+            g.pruefen = [3.0, {k for k in i.gemeldet if not k.startswith("gift:")}, len([k for k in i.n if k != "O2aq"])]
+
+    def _pruefen(self, g, dt, tempo):
+        q, i = g.pruefen, g.inhalt
+        if q is None or any(g in a.beteiligt for a in self.ablaeufe) or any(e[2] is g for e in self.fallend):
+            return
+        q[0] -= dt * min(max(tempo, 1.0), 4.0)
+        if q[0] > 0:
+            return
+        g.pruefen = None
+        neu = {k for k in i.gemeldet if not k.startswith("gift:")} - q[1]
+        stoffe = [k for k in i.n if k != "O2aq" and (k in FEST or i.n[k] > 1e-7)]
+        if i.brand or i.feuer > 0 or len(stoffe) < 2 or q[2] == 0:
+            return
+        laeuft = [k for k in i.aktiv if not k.startswith("loesen:")]
+        titel, text = reaktionen.beurteile(i)
+        nebenbei = {"verduennen", "sieden", "neutral", "eis"}   # sagt nichts über die eigentliche Mischung
+        if (neu or laeuft) and not (titel == reaktionen.UNBEKANNT and all(k in nebenbei or k.startswith("loesen:") for k in [*neu, *laeuft])):
+            return
+        self.notiz(titel, text, g, "hinweis")
+
+    def _flamme_zuendet(self, brenner, ziel, dt):
+        """Der Brenner entzündet brennbare Dämpfe über offenen Gefäßen, bei Benzin auch ein Stück entfernt."""
+        o = brenner.M[:3, 3]
+        for g in self.geraete:
+            if g.inhalt is None or g.hals_kind() is not None or g.inhalt.feuer > 0:
+                continue
+            i, kopf = g.inhalt, g.bild.kopf
+            nah = g is ziel
+            if not nah and i["Bzn"] > 1e-3:
+                u = g.M[:3, 3]
+                nah = math.hypot(u[0] - o[0], u[2] - o[2]) < 15
+            if nah and any(kopf.get(k, 0) > BRENNGAS[k][0] * 1.15 for k in BRENNGAS):
+                g.werte["zuendzeit"] = g.werte.get("zuendzeit", 0.0) + dt
+                if g.werte["zuendzeit"] > 2.5:
+                    g.werte["zuendzeit"] = 0.0
+                    was = reaktionen.zuenden(i, 500.0)
+                    if was:
+                        self.notiz("Die Brennerflamme zündet", "Brennbare Dämpfe oder Gase haben die offene Flamme erreicht. In echt erhitzt man sie nur im geschlossenen Aufbau oder auf der Heizplatte.", g, "warnung")
+
+    def _gasflamme(self, g, gas, dt, tempo):
+        i, b = g.inhalt, g.bild
+        k = i.gasflamme
+        if k is None:
+            b.mundflamme = None
+            return
+        rate = gas.get(k, 0.0) / max(dt * tempo, 1e-6)
+        b.gasfluss = getattr(b, "gasfluss", rate) + (rate - getattr(b, "gasfluss", rate)) * min(1, dt * 4)
+        if b.gasfluss < 0.25 or b.kopf.get(k, 0.0) < 0.3 or g.hals_kind() is not None:
+            i.gasflamme = b.mundflamme = None
+            return
+        farbe = {"H2": (0.7, 0.8, 1.0, 0.25), "H2S": (0.25, 0.4, 1.0, 0.8), "CO": (0.25, 0.45, 1.0, 0.9)}.get(k, (1.0, 0.8, 0.4, 0.0))
+        b.mundflamme = [min(12.0, 2.5 + 1.6 * math.sqrt(b.gasfluss)), 0.0 if k == "C2H2" else 0.8, farbe, 1.0]
+        if k == "C2H2" and self.bild_nr % 3 == 0:
+            self._russ(g.mund() + [0, b.mundflamme[0] * 0.9, 0], 0.8)
+
+    def _russ(self, ort, st):
+        self.partikel.neu("rauch", ort + self.z.normal(0, 0.4, 3), self.z.normal(0, 2, 3) + [0, 17, 0], 0.7, self.z.uniform(2.0, 3.4), (0.05, 0.05, 0.055), 0.40 * st)
+
+    def _schwaden(self, g, ml, dt):
+        """Farbige Gase quellen sichtbar aus der Öffnung."""
+        b, form = g.bild, g.typ.form
+        if not b.kopf or g.hals_kind() is not None:
+            return
+        ab, rho = np.zeros(3), 0.0
+        for k, x in b.kopf.items():
+            f = GASE[k][3]
+            if f[0] + f[1] + f[2] > 0:
+                ab += np.array(f) * x
+                rho += GASE[k][2] * x
+        kraft = float(ab.sum())
+        if kraft < 0.02:
+            return
+        b.schwaden += dt * (1.2 + min(ml / max(dt, 1e-6) * 0.25, 26)) * min(1.0, kraft * 1.6)
+        n = min(int(b.schwaden), 4)
+        b.schwaden -= n
+        if n <= 0:
+            return
+        f = np.exp(-ab / max(kraft, 1e-6) * 1.75) * 0.80 + 0.06
+        mund, R = g.mund(), g.M[:3, :3]
+        warm = max(0.0, min(1.0, (g.inhalt.t - 40) / 60))
+        for _ in range(n):
+            w, q = self.z.uniform(0, 6.28), math.sqrt(self.z.uniform()) * form.rand * 0.8
+            aus = R @ np.array([math.cos(w), 0, math.sin(w)])
+            v = aus * self.z.uniform(2, 6) + [0, self.z.uniform(3, 7) + 9 * warm, 0]
+            self.partikel.neu("schwaden", mund + R @ np.array([q * math.cos(w), 0.1, q * math.sin(w)]), v, 0.5 + 0.2 * form.rand, self.z.uniform(3.5, 6.5), f, min(0.42, 0.10 + 0.35 * kraft),
+                              0.0, max(0.0, (rho / max(sum(b.kopf.values()), 1e-6) - 1.2) * 9.0) * (1 - 0.7 * warm))
+
+    def _nachbarn(self, dt, tempo):
+        """Ammoniak und Chlorwasserstoff aus benachbarten Gefäßen treffen sich in der Luft."""
+        hcl = [g for g in self.geraete if g.bild is not None and g.bild.kopf.get("HCl", 0) > 0.004 and g.hals_kind() is None]
+        nh3 = [g for g in self.geraete if g.bild is not None and g.bild.kopf.get("NH3g", 0) > 0.004 and g.hals_kind() is None]
+        for a in hcl:
+            for c in nh3:
+                p, q = a.mund(), c.mund()
+                if a is c or np.linalg.norm(p - q) > 17:
+                    continue
+                if self.z.uniform() < dt * 14:
+                    self.partikel.neu("rauch", p + (q - p) * self.z.uniform(0.3, 0.7) + self.z.normal(0, 0.8, 3) + [0, 0.6, 0], self.z.normal(0, 1.5, 3) + [0, 2, 0], 0.7, 3.2, (0.97, 0.97, 0.98), 0.30)
+                if "salmiaknebel" not in a.inhalt.gemeldet:
+                    a.inhalt.gemeldet.add("salmiaknebel")
+                    self.notiz("NH₃ + HCl → NH₄Cl", "Über den Gefäßen treffen sich Ammoniak und Chlorwasserstoff und bilden weißen Rauch aus feinsten Ammoniumchlorid-Kristallen.", a, "reaktion")
+
+    def _funken(self, ort, n, farbe, v=40.0, hoch=55.0, r=0.10, leben=0.7):
+        for _ in range(n):
+            self.partikel.neu("funke", ort, self.z.normal(0, v, 3) + [0, hoch, 0], r * self.z.uniform(0.7, 1.4), leben * self.z.uniform(0.6, 1.3), farbe)
+
+    def _spritzen(self, g, ml, tempo=70.0):
+        """Tropfen fliegen aus dem Gefäß und landen als Pfützen auf dem Tisch."""
+        i = g.inhalt
+        ml = min(ml, 0.4 * i.volumen())
+        if ml < 0.2:
+            return
+        mund = g.mund()
+        n = int(np.clip(ml * 3, 6, 26))
+        f = np.exp(-np.array(i.farbe()) * 0.5)
+        orte = []
+        for _ in range(n):
+            w = self.z.uniform(0, 6.28)
+            v = np.array([math.cos(w) * self.z.uniform(10, tempo * 0.6), self.z.uniform(0.7, 1.4) * tempo, math.sin(w) * self.z.uniform(10, tempo * 0.6)])
+            self.partikel.neu("tropfen", mund, v, self.z.uniform(0.12, 0.26), 3, f, 0.8, 0.05)
+            orte.append((mund[0] + v[0] * 0.25, mund[2] + v[2] * 0.25, v))
+        for k in range(3):
+            p = i.entnehmen(ml / 3)
+            x, z, v = orte[k]
+            fall = (v[1] + math.sqrt(v[1] ** 2 + 2 * G * mund[1])) / G
+            self.fallend.append([fall, p, None, (0, 0), g, np.array([mund[0] + v[0] * fall, 0, mund[2] + v[2] * fall])])
+
+    def _warnen(self, d, g):
+        """Warnung ins Journal, nicht mehrfach hintereinander."""
+        if not any(j["titel"] == d["titel"] and self.laborzeit - j["zeit"] < 20 for j in self.journal[-6:]):
+            self.notiz(d["titel"], d["text"], g, "warnung")
+
+    def _ereignis(self, g, art, st, d, dt):
+        """Heftige Vorgänge aus der Chemie sichtbar machen."""
+        i, b, form = g.inhalt, g.bild, g.typ.form
+        mund = g.mund()
+        tief = (g.M @ np.array([0, form.y0 + 0.6, 0, 1.0]))[:3]
+        eng = form.rand < 0.62 * form.rmax and form.voll > 60
+        farbe = d.get("farbe", (1.0, 0.8, 0.5))
+        if art == "kohle":
+            b.kohle += st
+            b.schaum += st
+            b.schaum_farbe = (0.035, 0.034, 0.036)
+        elif art == "funken":
+            if self.bild_nr % 2 == 0:
+                self._funken(tief, 1, farbe, 10, 45, 0.05, 0.6)
+        elif art == "blitz":
+            self.blitz = max(self.blitz, 0.55 * st)
+            self._funken(tief, 3, farbe, 22, 75, 0.09)
+            self.partikel.neu("rauch", mund, self.z.normal(0, 3, 3) + [0, 20, 0], 0.9, 3.2, (0.9, 0.9, 0.9), 0.35)
+        elif art == "thermit":
+            self.blitz = max(self.blitz, 0.75)
+            self._funken(tief, 6, farbe, 30, 105, 0.10, 0.9)
+            if self.bild_nr % 2 == 0:
+                self.partikel.neu("rauch", mund, self.z.normal(0, 4, 3) + [0, 26, 0], 1.1, 3.4, (0.92, 0.92, 0.92), 0.40)
+            if not g.typ.porzellan:
+                b.schmelze = getattr(b, "schmelze", 0.0) + dt
+                if b.schmelze > 0.8:
+                    self.zerspringen(g, 0.5, "Das Glas hält das nicht aus", "Über 2000 °C heißes Metall schmilzt durch Glas. In echt läuft diese Reaktion nur in feuerfesten Tiegeln über Sand und mit großem Abstand.")
+        elif art == "vulkan":
+            self._funken(tief + [0, 0.4, 0], 2, farbe, 12, 60, 0.07, 0.9)
+            for _ in range(3):
+                w = self.z.uniform(0, 6.28)
+                v = self.z.uniform(2, 17)
+                self.partikel.neu("korn", tief + [0, 0.6, 0], (math.cos(w) * v, self.z.uniform(50, 95), math.sin(w) * v), self.z.uniform(0.06, 0.14), 2.5, (0.20, 0.36, 0.17), 1.0, 0.05)
+        elif art == "russ":
+            hoch = i.lohe[0] if i.lohe else 5.0
+            if self.z.uniform() < dt * 16:
+                self._russ(np.array([mund[0], g.pegel_welt() + hoch * 0.85, mund[2]]), st)
+        elif art == "nebel":
+            if self.z.uniform() < dt * (6 + 20 * st):
+                self.partikel.neu("rauch", mund - [0, 0.5, 0], self.z.normal(0, 2, 3) + [0, 6, 0], 0.6, 3.0, farbe, 0.35)
+        elif art == "spritzen":
+            self._warnen(d, g)
+            self._spritzen(g, 3 + 10 * st, 60)
+            b.welle = 1.0
+            for _ in range(8):
+                self.partikel.neu("dampf", mund, self.z.normal(0, 8, 3) + [0, 30, 0], 0.7, 1.8, (1, 1, 1), 0.3)
+        elif art == "fettbrand":
+            self._warnen(d, g)
+            self.knall = 1.0
+            self.feuerbaelle.append([mund + [0, 1.0, 0], 0.0, 2.2 + 1.6 * st, (1.0, 0.6, 0.25, 0.0)])
+            self._funken(mund, 40, (1.0, 0.55, 0.15), 55, 130, 0.16, 0.9)
+            for _ in range(14):
+                self._russ(mund + [0, self.z.uniform(8, 26), 0], 0.9)
+            self._spritzen(g, 8, 80)
+            i.feuer = max(i.feuer, 0.6) if i["Oel"] > 1e-3 else 0.0
+        elif art == "verpuffung":
+            self._warnen(d, g)
+            self.knall = max(self.knall, 0.5 + 0.5 * st)
+            self.feuerbaelle.append([(g.M @ np.array([0, form.hoehe(max(i.volumen(), 0.5)), 0, 1.0]))[:3], 0.0, 0.5 + 1.1 * st, (*farbe, 0.9)])
+            self._funken(mund, int(14 + 40 * st), farbe, 45, 70, 0.13)
+            self._spritzen(g, 4 + 22 * st, 60 + 50 * st)
+            for _ in range(8):
+                self.partikel.neu("rauch", mund, self.z.normal(0, 9, 3) + [0, 26, 0], 0.9, 2.6, (0.95, 0.95, 0.95), 0.35)
+            if st > 0.62 and not g.typ.porzellan:
+                self.zerspringen(g, st)
+        elif art == "gasknall":
+            self._gasknall(g, st, d, eng)
+
+    def _gasknall(self, g, st, d, eng):
+        i, b = g.inhalt, g.bild
+        mund, gas = g.mund(), d["gas"]
+        name = GASE[gas][0]
+        blau = gas in ("H2", "CO", "H2S", "EtOHg")
+        farbe = (0.6, 0.75, 1.0) if blau else (1.0, 0.75, 0.35)
+        self.knall = max(self.knall, 0.45 + 0.55 * st)
+        self._funken(mund, int(16 + 24 * st), farbe, 30 + 30 * st, 50, 0.12, 0.4)
+        self.feuerbaelle.append([mund, 0.0, 0.35 + 1.0 * st, (*farbe, 0.8 if blau else 0.0)])
+        b.kondens = max(b.kondens, 0.7)
+        if gas in ("C2H2", "Bzng"):
+            for _ in range(6):
+                self._russ(mund + [0, self.z.uniform(2, 8), 0], 0.8)
+        if d["rein"]:
+            text = f"Das fast reine Gas brennt mit einem leisen „Plopp“ ruhig an der Öffnung ab: {name}."
+        else:
+            text = f"Mit einem Knall zündet das Gemisch aus {name} und Luft."
+        self.notiz("Knallgasprobe positiv" if gas == "H2" else f"{name} entzündet sich", text + " " + d["titel"], g, "reaktion")
+        if eng and st > 0.55 and not d["rein"] and not g.typ.porzellan:
+            self.zerspringen(g, st, "Das Gefäß zerspringt", "Im engen Kolben findet der Druck keinen Ausweg. Vor jeder Zündung prüft man das Gas in einem kleinen Reagenzglas.")
+
+    def zerspringen(self, g, st=0.7, titel="Das Glas zerspringt", text="Die Wucht zerreißt das Gefäß, der Inhalt läuft aus. „Rückgängig“ stellt den Aufbau wieder her."):
+        """Gefäß zerfällt in Scherben, der Inhalt läuft auf den Tisch."""
+        form = g.typ.form
+        M = g.M.copy()
+        i = g.inhalt
+        n = int(np.clip(14 + form.voll * 0.05, 16, 44))
+        for _ in range(n):
+            y = self.z.uniform(form.y0, form.y1)
+            w = self.z.uniform(0, 6.28)
+            r = float(form.radius(y)) + 0.1
+            aus = np.array([math.cos(w), 0, math.sin(w)])
+            p = (M @ np.array([r * aus[0], y, r * aus[2], 1.0]))[:3]
+            v = M[:3, :3] @ aus * self.z.uniform(25, 60 + 90 * st) + [0, self.z.uniform(20, 60 + 110 * st), 0]
+            a = self.z.normal(size=3)
+            self.scherben.append([p, v, drehe(a, self.z.uniform(0, 6))[:3, :3], a / np.linalg.norm(a) * self.z.uniform(4, 18), self.z.uniform(0.35, 0.95) * min(1.5, 0.5 + form.rmax * 0.22), int(self.z.integers(0, 5)), False])
+        del self.scherben[:-160]
+        v = i.volumen()
+        if v > 0.2:
+            for k in range(3):
+                w = self.z.uniform(0, 6.28)
+                p = i.entnehmen(v / 3 if k < 2 else i.volumen())
+                q = self.z.uniform(1.0, 5.0)
+                self.fallend.append([0.12 + 0.05 * k, p, None, (0, 0), None, np.array([M[0, 3] + q * math.cos(w), 0, M[2, 3] + q * math.sin(w)])])
+        for stk in g.bild.stuecke[:8]:                    # Stücke liegen als Brocken herum
+            self.partikel.neu("korn", (M @ np.array([*stk.pos, 1.0]))[:3], self.z.normal(0, 25, 3) + [0, 30, 0], 0.25, 3, FEST[stk.stoff].farbe, 1.0, 0.1)
+        for _ in range(10):
+            self.partikel.neu("rauch", (M @ np.array([0, form.y1 * 0.6, 0, 1.0]))[:3], self.z.normal(0, 14, 3) + [0, 16, 0], 0.9, 2.6, (0.9, 0.9, 0.9), 0.3)
+        self.knall = max(self.knall, 0.6)
+        self.notiz(titel, text, g, "warnung")
+        self.scherben_stand += 1
+        self.entferne(g)
+
+    def _scherben_fallen(self, dt):
+        rege = False
+        for s in self.scherben:
+            if s[6]:
+                continue
+            rege = True
+            s[1][1] -= G * dt
+            s[0] = s[0] + s[1] * dt
+            a = s[3] * dt
+            w = float(np.linalg.norm(a))
+            if w > 1e-6:
+                s[2] = drehe(a / w, w)[:3, :3] @ s[2]
+            drauf = abs(s[0][0]) < 66 and abs(s[0][2]) < 36
+            if s[0][1] < 0.12 and drauf:
+                s[0][1] = 0.12
+                s[1] = np.array([s[1][0] * 0.55, -s[1][1] * 0.22, s[1][2] * 0.55])
+                s[3] = s[3] * 0.5
+                if np.linalg.norm(s[1]) < 14:             # legt sich flach hin
+                    s[6] = True
+                    s[2] = drehe("y", float(self.z.uniform(0, 6)))[:3, :3] @ drehe("x", float(self.z.normal(0, 0.10)))[:3, :3]
+            elif s[0][1] < -30:
+                s[6] = True
+        if rege:
+            self.scherben_stand += 1
+
+    def abdecken(self, g):
+        titel, text = reaktionen.abdecken(g.inhalt)
+        g.bild.mundflamme = None
+        self.notiz(titel, text, g, "info")
+
+    def gefahren(self):
+        """Kurze Liste laufender Gefahren für die Anzeige im Bild."""
+        gift, feuer = {}, False
+        for g in self.geraete:
+            if g.inhalt is None:
+                continue
+            feuer |= g.inhalt.feuer > 0 or g.bild.mundflamme is not None or any(reaktionen.REGEL_NACH_KEY[k].art for k in g.inhalt.brand if k in reaktionen.REGEL_NACH_KEY)
+            for k, x in g.bild.kopf.items():
+                if k in GIFTIG and x * g.inhalt.luftraum > 3 and "gift:" + k in g.inhalt.gemeldet:
+                    gift[k] = max(gift.get(k, 0), x)
+        return sorted(gift, key=gift.get, reverse=True)[:3], feuer
+
     # ------------------------------------------------------------------ Stücke und Wachstum
     def _stuecke(self, g, dt, tempo):
         i, b, form = g.inhalt, g.bild, g.typ.form
@@ -1040,6 +1410,25 @@ class Labor:
                 ziel = max(H - s.groesse * s.anteil * 0.42, form.y0 + s.groesse * 0.5) + 0.05 * math.sin(self.zeit * 2 + s.phase)
                 s.v += ((ziel - y) * 60 - s.v * 6) * dt if y < ziel + 2 else -G * dt
                 s.pos[1] += s.v * dt
+                if s.stoff in reaktionen.ALKALI and y < ziel + 0.6 and i.volumen() > 1:
+                    lauf = getattr(s, "lauf", None)
+                    if lauf is None:
+                        lauf = s.lauf = self.z.normal(0, 6, 2)
+                    lauf += self.z.normal(0, 60, 2) * math.sqrt(dt)
+                    lauf *= math.exp(-dt * 1.2)
+                    s.pos[0] += lauf[0] * dt
+                    s.pos[2] += lauf[1] * dt
+                    r, rm = math.hypot(s.pos[0], s.pos[2]), max(float(form.radius(H)) - s.groesse * s.anteil * 1.1, 0.05)
+                    if r > rm:
+                        s.pos[0] *= rm / r
+                        s.pos[2] *= rm / r
+                        s.lauf = -lauf * 0.7
+                    p = (g.M @ np.array([*s.pos, 1.0]))[:3]
+                    if self.bild_nr % 3 == 0:
+                        self.partikel.neu("dampf", p + [0, 0.3, 0], self.z.normal(0, 2, 3) + [0, 9, 0], 0.4, 1.6, (1, 1, 1), 0.22)
+                    if s.stoff in i.auf_wasser and self.bild_nr % 2 == 0:
+                        self.partikel.neu("funke", p, self.z.normal(0, 16, 3) + [0, 30, 0], 0.07, 0.5, reaktionen.ALKALI[s.stoff][6])
+                    b.welle = min(1.0, b.welle + 1.5 * dt)
                 continue
             ziel = s.ziel_y
             if f.stueck == "band" and H > 0 and b.gasrate > 0.4 and i["Mg_s"] > 0:   # Blasen tragen das Magnesiumband
@@ -1087,9 +1476,9 @@ class Labor:
             s = [q for q in b.stuecke if q.stoff == me]
             if not s:
                 continue
-            art = "nadel" if prod in ("Ag", "Pb") else "knolle"
+            art = "nadel" if prod in ("Ag", "Pb", "Sn") else "knolle"
             da = sum(1 for t in b.triebe if t.art == art)
-            soll = min(230 if art == "nadel" else 150, int(mol * (42000 if prod == "Ag" else 26000 if prod == "Pb" else 14000)))
+            soll = min(230 if art == "nadel" else 150, int(mol * (42000 if prod == "Ag" else 26000 if prod in ("Pb", "Sn") else 14000)))
             for _ in range(min(3, soll - da)):
                 b.triebe.append(self._nadel(s[int(z.integers(0, len(s)))], prod, form))
         na = i["NaAc"]
@@ -1161,8 +1550,9 @@ class Labor:
         p = s.pos + s.dreh @ (p if art in ("nagel", "draht") else p)
         d = s.dreh @ d
         d = d / np.linalg.norm(d)
-        if prod == "Cu":
-            return Trieb("knolle", np.array([p, p + d * z.uniform(0.05, 0.16)]), z.uniform(0.06, 0.13), (0.62 + z.uniform(-.1, .1), 0.26, 0.13), tempo=0.5)
+        if prod in ("Cu", "Ni", "Co"):
+            f = (0.62 + z.uniform(-.1, .1), 0.26, 0.13) if prod == "Cu" else (0.30, 0.30, 0.31)
+            return Trieb("knolle", np.array([p, p + d * z.uniform(0.05, 0.16)]), z.uniform(0.06, 0.13), f, tempo=0.5)
         l = z.uniform(0.35, 1.5)
         n = 7
         P = p + d * np.linspace(0, l, n)[:, None] + np.cumsum(z.normal(0, 0.05, (n, 3)), 0)
@@ -1171,7 +1561,7 @@ class Labor:
         k = np.minimum(1, np.maximum(form.radius(P[:, 1]) - 0.1, 0.1) / np.maximum(r, 1e-6))
         P[:, 0] *= k
         P[:, 2] *= k
-        g = z.uniform(0.72, 0.95) if prod == "Ag" else z.uniform(0.35, 0.5)
+        g = z.uniform(0.72, 0.95) if prod == "Ag" else z.uniform(0.58, 0.75) if prod == "Sn" else z.uniform(0.35, 0.5)
         return Trieb("nadel", P, z.uniform(0.018, 0.045), (g, g, g * 1.03), tempo=z.uniform(0.10, 0.3))
 
     def _kristallnadel(self, form, H, f):
@@ -1260,7 +1650,7 @@ class Labor:
         v = i.v_wasser()
         if v < 8:
             return
-        leit = sum(abs(q) * i.c(k) for k, q in (("Na", 1), ("K", 1), ("Cl", 1), ("SO4", 2), ("NO3", 1), ("Cu", 2), ("I", 1), ("Zn", 2), ("Ag", 1), ("Mg", 2), ("Ca", 2)))
+        leit = sum(abs(q) * i.c(k) for k, q in (("Na", 1), ("K", 1), ("Cl", 1), ("SO4", 2), ("NO3", 1), ("Cu", 2), ("I", 1), ("Zn", 2), ("Ag", 1), ("Mg", 2), ("Ca", 2), ("Br", 1), ("PO4", 2), ("CO3", 2), ("Ni", 2), ("Pb", 2), ("Sn2", 2), ("Al", 2)))
         sp = i.spezies()
         leit += 4 * sp.H + 3 * sp.OH
         strom = max(0.0, u - 1.7) * min(leit, 2.5) * 0.28
@@ -1737,7 +2127,15 @@ class Gasprobe(Ablauf):
         glut = 1.0
         if self.ergebnis is None and self.t > 0.75:
             h2, o2, co2 = kopf.get("H2", 0), kopf.get("O2", 0), kopf.get("CO2", 0)
-            if h2 > 0.05 and self.brennend:
+            was = []
+            if g.inhalt is not None and self.brennend and co2 < 0.25:
+                g.inhalt.kopf, g.inhalt.offen = g.bild.kopf, True
+                was = reaktionen.zuenden(g.inhalt)
+            if was:
+                self.ergebnis = "zuendet"
+            elif g.inhalt is not None and (g.inhalt.feuer > 0 or g.inhalt.brand):
+                self.ergebnis = "brennt schon"
+            elif h2 > 0.05 and self.brennend:
                 self.ergebnis = "knall"
                 labor.knall = 1.0
                 pur = h2 > 0.85
@@ -1758,7 +2156,10 @@ class Gasprobe(Ablauf):
                 labor.notiz("Glimmspanprobe positiv", "Der glimmende Span flammt hell auf: Sauerstoff nachgewiesen.", g, "reaktion")
             else:
                 self.ergebnis = "nichts"
-                labor.notiz("Gasprobe ohne Befund", "Der Span " + ("brennt" if self.brennend else "glimmt") + " unverändert weiter, im Gefäß ist im Wesentlichen Luft.", g)
+                if self.brennend and g.inhalt is not None and any(g.inhalt[k] > 1e-3 for k in ("EtOH", "Glyc", "Oel")):
+                    labor.notiz("Entzündet sich nicht", "Die Flüssigkeit gibt zu wenig brennbaren Dampf ab: Sie ist zu kalt oder zu stark mit Wasser verdünnt.", g)
+                else:
+                    labor.notiz("Gasprobe ohne Befund", "Der Span " + ("brennt" if self.brennend else "glimmt") + " unverändert weiter, im Gefäß ist im Wesentlichen Luft.", g)
         flamme = 1.0 if self.brennend else 0.0
         if self.ergebnis == "hell":
             flamme, glut = 1.7, 2.0
