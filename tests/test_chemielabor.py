@@ -308,11 +308,43 @@ class FreieReaktionen(unittest.TestCase):
         self.assertEqual(rk.abdecken(i)[0], "Flamme erstickt")
         self.assertEqual(rk.zuenden(misch(("ethanol", 10), ("wasser", 90))), [])
 
-    def test_nicht_hinterlegtes_wird_nicht_als_harmlos_gemeldet(self):
-        for z in ((("iods", 1), ("nh3", 20, 13.0)), (("hno3", 20, 14.0), ("glycerin", 5)), (("h2o2", 20, 9.8), ("ethanol", 20)), (("kno3", 5), ("schwefel", 2))):
+    GESPERRT = {
+        "saeure_organisch": [("h2so4k", "ethanol"), ("hno3", "glycerin")], "saeure_oxid": [("h2so4k", "kmno4"), ("h2so4k", "kno3")], "cyan": [("h2so4k", "kfecn4"), ("naclo", "kscn")],
+        "ammoniak": [("nh3", "iod"), ("nh3", "bromw")], "peroxid": [("h2o2", "ethanol"), ("h2o2", "citro")], "alkali": [("natrium", "schwefel"), ("kalium", "iods")],
+        "brandgemisch": [("kno3", "schwefel"), ("kmno4", "zucker"), ("cuno3", "mgp"), ("nano2", "kohle")], "oxidloesung": [("naclo", "ethanol"), ("bromw", "glycerin")]}
+
+    def test_jede_sperre_hat_begruendung_und_warnhinweis(self):
+        self.assertEqual(set(self.GESPERRT), set(rk.SPERREN))
+        for z in rk.SPERREN.values():
+            self.assertGreater(len(z.grund), 60, z.key)
+            self.assertGreater(len(z.warnung), 40, z.key)
+        for key, paare in self.GESPERRT.items():
+            for a, b in paare:
+                i = misch((a, CHEMIKALIEN[a].menge), (b, CHEMIKALIEN[b].menge))
+                lauf(i, 3, 1 / 15)
+                zu = rk.sperre(i)
+                self.assertIsNotNone(zu, (a, b))
+                self.assertEqual(zu[0].key, key, (a, b))
+                self.assertGreaterEqual(len(zu[1]), 2, (a, b))
+                self.assertIn(zu[0].warnung, rk.beurteile(i)[1])
+
+    def test_berechnete_und_harmlose_mischungen_sind_nicht_gesperrt(self):
+        for z in ((("kmno4", 2), ("glycerin", 3)), (("fe2o3", 8), ("alup", 2.7)), (("eisenp", 5), ("schwefel", 3)), (("zucker", 20), ("h2so4k", 20)), (("kcr2o7", 1), ("h2so4", 40, 1.0), ("ethanol", 5)),
+                  (("h2o2", 40, 3.0), ("spueli", 5), ("ki", 1)), (("naclo", 40, 0.7), ("spueli", 3)), (("essig", 50, 0.85), ("natron", 5)), (("h2o2", 20, 0.9), ("luminol", 40)), (("natrium", 0.2), ("wasser", 100)),
+                  (("bromw", 40, 0.02), ("benzin", 20)), (("kupfer", 4), ("hno3", 30, 14.0))):
             i = misch(*z)
-            lauf(i, 5, 1 / 15)
-            self.assertEqual(rk.beurteile(i)[0], rk.UNBEKANNT, z)
+            for _ in range(4):
+                lauf(i, 1, 1 / 15)
+                self.assertIsNone(rk.sperre(i), z)
+
+    def test_gesperrtes_laesst_sich_nicht_zuenden_oder_erhitzen(self):
+        i = misch(("kno3", 5), ("schwefel", 2), ("kohle", 1))
+        self.assertEqual(rk.zuenden(i), [])
+        vorher = dict(i.n)
+        i.t = 500
+        lauf(i, 10, 1 / 15, 300)
+        self.assertEqual(i.n, vorher)
+        self.assertFalse(i.brand)
 
 
 class Geometrie(unittest.TestCase):
@@ -459,6 +491,34 @@ class Laborwelt(unittest.TestCase):
         self._lauf(l, 9)
         self.assertEqual([j["titel"] for j in l.journal if j["art"] == "hinweis"], ["Keine Reaktion"])
 
+    def test_gesperrte_mischung_im_labor(self):
+        l = Labor()
+        g = l.neu("abdampf")
+        zugabe(l, g, "ethanol", 20)
+        self._lauf(l, 5)
+        rk.zuenden(g.inhalt)
+        self._lauf(l, 2)
+        self.assertGreater(g.inhalt.feuer, 0)
+        zugabe(l, g, "kno3", 5)
+        l.pruefe(g)
+        self._lauf(l, 8)
+        q = [j for j in l.journal if j["art"] == "sperre"]
+        self.assertEqual(len(q), 1)                       # einmal, nicht bei jedem Bild
+        self.assertIn("Warum gesperrt:", q[0]["text"])
+        self.assertIn("Kaliumnitrat", q[0]["text"])
+        self.assertTrue(q[0]["warnung"])
+        self.assertEqual(g.inhalt.feuer, 0)               # das Programm hält an
+        self.assertEqual(l.gefahren()[2], [rk.SPERREN["brandgemisch"].titel])
+        l.ablaeufe.append(Gasprobe(g, True))
+        self._lauf(l, 4)
+        self.assertTrue(l.journal[-1]["titel"].startswith("Anzünden gesperrt"))
+        self.assertEqual(g.inhalt.feuer, 0)
+        m = Labor()
+        m.aus_dict(l.als_dict())
+        self._lauf(m, 1)
+        self.assertIsNotNone(m.geraete[0].sperre)
+        self.assertEqual(sum(j["art"] == "sperre" for j in m.journal), 2)
+
     def test_brennendes_gefaess_speichern(self):
         l = Labor()
         g = l.neu("abdampf")
@@ -508,6 +568,7 @@ class Versuche(unittest.TestCase):
                     t += 1 / 25
                 self.assertLess(t, 120, "dauert zu lange")
                 self.assertFalse(l.pfuetzen, "daneben gegangen")
+                self.assertFalse([j["titel"] for j in l.journal if j["art"] == "sperre"])
                 if v.key in self.ERWARTET:
                     self.assertTrue(self.ERWARTET[v.key](s), v.key)
 

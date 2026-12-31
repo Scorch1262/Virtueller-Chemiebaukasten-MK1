@@ -1,4 +1,4 @@
-# Chemie-Labor-MK1 · v1.1.0
+# Chemie-Labor-MK1 · v1.2.0
 
 Virtuelles Chemielabor in 3D als lokales Programm für Windows (eine einzelne exe) und Mac mit Apple-Chip, keine Web-App.
 Aus Glasgeräten einen Aufbau zusammenstecken, Chemikalien zugeben und zusehen, was passiert: Flüssigkeiten ziehen Schlieren,
@@ -100,11 +100,31 @@ Nichtmetalle, Indikatoren & Farben.
   Blasen, Absetzen, Schaum, Dampf, Kristallwachstum
 
 **Grenzen:** Alle Reaktionen der Chemie kann kein Programm abbilden. Gerechnet wird, was sich aus den Regeln oben für die 120
-Chemikalien ergibt. Passiert nichts, sagt das Laborjournal, ob wirklich keine Reaktion zu erwarten ist, ob erst Hitze oder eine
-Zündung nötig ist oder ob nur **keine Reaktion hinterlegt** ist. Letzteres gilt vor allem für organische Stoffe mit starken
-Oxidationsmitteln und heißt nicht, dass die Mischung in echt harmlos wäre. Sprengstoffe, Kampfstoffe und Drogen sind nicht
-enthalten. Jedes Gefäß ist chemisch gut durchmischt gerechnet, die Schlieren sind eine Darstellung darüber. Geschwindigkeiten sind
+Chemikalien ergibt. Passiert nichts, sagt das Laborjournal warum: weil keine Reaktion zu erwarten ist, weil erst Hitze oder eine
+Zündung nötig ist oder weil die Mischung gesperrt ist. Sprengstoffe, Kampfstoffe und Drogen sind nicht enthalten.
+Jedes Gefäß ist chemisch gut durchmischt gerechnet, die Schlieren sind eine Darstellung darüber. Geschwindigkeiten sind
 auf gute Sichtbarkeit eingestellt.
+
+## Gesperrte Reaktionen
+
+Einige gefährliche Mischungen stellt das Programm absichtlich nicht nach. Es erkennt sie im Gefäß, hält Feuer und Erhitzen an und
+zeigt im Laborjournal und in der Karte **Inhalt**, warum die Reaktion gesperrt ist, dazu einen Warnhinweis. Die Beschreibungen sind
+allgemein gehalten und nennen keine Produkte, Mengen oder Bedingungen.
+
+![Gesperrte Mischung mit Begründung und Warnhinweis](docs/gesperrt.png)
+
+| Gesperrte Mischung | Warum gesperrt | Warnhinweis |
+|---|---|---|
+| **Cyan-Verbindung mit starker Säure oder starkem Oxidationsmittel** | Dabei können sehr giftige Gase entstehen, die man nicht sicher sieht oder riecht. Das Programm stellt diese Reaktion deshalb nicht nach. | Lebensgefahr beim Einatmen. Nie mischen, nie zusammen erhitzen und Abfälle getrennt sammeln. |
+| **Halogen mit Ammoniak** | Aus Iod oder Brom und Ammoniak können giftige und gefährlich instabile Stoffe entstehen. Das Programm stellt diese Reaktion deshalb nicht nach. | Vergiftungs- und Explosionsgefahr. Nie mischen, auch nicht in kleinen Mengen. Auch Chlorreiniger und Ammoniak gehören nie zusammen. |
+| **Konzentrierte oder oxidierende Säure mit organischem Stoff** | Solche Säuren greifen organische Stoffe an und werden dabei sehr heiß. Die Reaktion kann sich selbst beschleunigen und gefährliche Stoffe bilden, deshalb ist sie gesperrt. | Brand- und Explosionsgefahr, schwere Verätzungen, giftige Gase. Nie mischen, auch nicht im Abfallbehälter. |
+| **Konzentrierte Schwefelsäure mit Oxidationsmittel** | Die Säure macht aus dem Oxidationsmittel sehr aggressive und teils instabile Stoffe. Der Verlauf lässt sich nicht verlässlich vorhersagen, deshalb ist die Reaktion gesperrt. | Explosionsgefahr, schwere Verätzungen, giftige Dämpfe. Nie mischen und nie zusammen lagern. |
+| **Wasserstoffperoxid mit organischem Stoff** | Oft passiert zuerst nichts, dann kann die Reaktion plötzlich heftig werden. Außerdem können instabile Stoffe entstehen. Deshalb ist sie gesperrt. | Explosionsgefahr und Verätzungen. Nie mischen, nie erhitzen und nie in geschlossenen Gefäßen aufbewahren. |
+| **Alkalimetall mit Schwefel oder Iod** | Lithium, Natrium, Kalium und Calcium können mit diesen Stoffen schlagartig und sehr heiß reagieren. Das Programm stellt diese Reaktion deshalb nicht nach. | Brand- und Verpuffungsgefahr. Nie zusammenbringen, verreiben oder erhitzen. Metallbrände nie mit Wasser löschen. |
+| **Oxidationsmittel mit brennbarem Stoff** | Der eine Stoff liefert den Sauerstoff, mit dem der andere verbrennt. So ein Gemisch braucht keine Luft, lässt sich nicht ersticken und kann sehr heftig reagieren. Deshalb ist die Reaktion gesperrt. | Brand- und Explosionsgefahr. Wärme, Funken oder Reibung können genügen. Nie mischen, nie verreiben und getrennt lagern. |
+| **Oxidierende Lösung mit organischem Stoff** | Was entsteht und wie schnell, hängt stark von Konzentration, Temperatur und Säuregehalt ab. Das Programm kann den Verlauf nicht verlässlich berechnen, deshalb ist die Reaktion gesperrt. | Das Gemisch kann sich erhitzen, spritzen oder reizende Gase abgeben. Nicht erwärmen, nicht verschließen, Reste nicht eintrocknen lassen. |
+
+Fehlt eine Mischung in dieser Tabelle, heißt das nicht, dass sie in echt ungefährlich ist.
 
 ## Bauen mit GitHub Actions
 

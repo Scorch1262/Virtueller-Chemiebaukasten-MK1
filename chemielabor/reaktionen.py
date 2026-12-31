@@ -8,7 +8,8 @@ Mischungen gelten:
   - trockene Reaktionen: Verbrennung, Zersetzung, Metalle mit Schwefel, Iod, Chlor und Metalloxiden
   - brennende Flüssigkeiten und zündfähige Gasgemische
 Geschwindigkeiten sind auf gute Sichtbarkeit eingestellt, nicht auf Messwerte. Was hier nicht steht, reagiert im Programm nicht;
-beurteile() sagt dann, ob wirklich nichts zu erwarten ist oder ob nur keine Reaktion hinterlegt ist."""
+beurteile() sagt dann warum. Gefährliche Mischungen, deren Reaktion absichtlich nicht nachgestellt wird, erkennt sperre(): Dazu gibt es
+eine allgemeine Begründung und einen Warnhinweis, aber keine Produkte, Mengen oder Bedingungen."""
 from __future__ import annotations
 
 import math
@@ -654,7 +655,7 @@ def _besondere(i, dt, sp, v, heiss, ruehr):
             i.melde("extraktion", 0.4, "I₂ (Wasser) ⇌ I₂ (Benzin)" if i["I2"] > i["Br2"] else "Br₂ (Wasser) ⇌ Br₂ (Benzin)",
                     "Das Halogen löst sich viel besser im Benzin und wandert in die obere Schicht" + (", Iod wird dabei violett." if i["I2"] > i["Br2"] else "."))
     # Glycerin und Permanganat entzünden sich von selbst
-    if "KMnO4" in n and i["Glyc"] > 2e-3 and i["Glyc"] * 73 > 3 * i["H2O"] * 18:
+    if "KMnO4" in n and not i.halt and i["Glyc"] > 2e-3 and i["Glyc"] * 73 > 3 * i["H2O"] * 18:
         i.uhr["glyc"] = i.uhr.get("glyc", 0.0) + dt * math.exp(0.05 * (min(i.t, 200) - 22)) / 14.0
         i.melde("glycstart", 0.2, "KMnO₄ + Glycerin: warten …", "Erst passiert nichts. Die Reaktion erwärmt sich selbst, bis sie zündet.")
         if i.uhr["glyc"] > 1:
@@ -869,6 +870,9 @@ def trocken(i, dt):
         i.melde("sublimation", 0.4, "I₂ (fest) → I₂ (Gas)", "Iod geht ohne zu schmelzen in violetten Dampf über und schlägt sich kalt wieder als Kristalle nieder.")
     if not any(k in FEST for k in n):
         return
+    if i.halt or _brandgemisch(n) or n.keys() & ALKALIMETALL and n.keys() & {"S_p", "I2_s"}:
+        i.brand.clear()                                   # gesperrt: auch Erhitzen und Zünden bringen nichts in Gang
+        return
     o2 = sauerstoff(i)
     vergeben = _im_gemisch(n)
     schmilzt = False
@@ -1012,6 +1016,9 @@ def brennbar(i, t=None):
 
 
 def feuer(i, dt):
+    if i.halt:
+        i.feuer = 0.0
+        return
     k = brennbar(i)
     if i.feuer <= 0:
         if k is not None and i.t > BRENNSTOFF[k][1] and i.offen:
@@ -1053,6 +1060,9 @@ def feuer(i, dt):
 
 def zuenden(i, t_funke=800.0):
     """Offene Flamme am Gefäß. Rückgabe: Liste der gezündeten Vorgänge."""
+    zu = sperre(i)
+    if zu is not None and zu[0].feuer:
+        return []
     aus = []
     k = i.kopf
     o2 = sauerstoff(i)
@@ -1133,28 +1143,129 @@ def vor_zugabe(i, p):
         i.ereignisse.append(("verpuffung", 0.6, dict(farbe=(1, 1, 0.92), titel="Wasser auf brennendes Metall", text="Das heiße Metall entreißt dem Wasser den Sauerstoff, der Wasserstoff verpufft sofort. Metallbrände löscht man mit trockenem Sand.")))
 
 
-# ====================================================================== Einschätzung, wenn nichts passiert
-OXIDIEREND = {"MnO4", "KMnO4", "CrO4", "K2Cr2O7", "K2CrO4", "NH4Cr", "KNO3", "NaNO3", "PbNO3s", "CuNO3", "AgNO3s", "H2O2", "ClO", "Cl2aq", "Br2", "Nit", "NaNO2", "KNO2", "MnO2", "Na2O2", "KO2"}
-ORGANISCH = {"EtOH", "Glyc", "Bzn", "Oel", "Glc", "Glc_s", "Cit", "CitH3", "Tensid", "Luminol", "Staerke", "EtAc", "Glucs"}
+# ====================================================================== Gesperrte Mischungen
+@dataclass(frozen=True)
+class Sperre:
+    """Gruppe gefährlicher Mischungen, die das Programm nicht reagieren lässt."""
+    key: str
+    titel: str
+    grund: str
+    warnung: str
+    feuer: bool = True                    # auch Anzünden und Erhitzen werden angehalten
+
+
+SPERREN = {q.key: q for q in (
+    Sperre("cyan", "Cyan-Verbindung mit starker Säure oder starkem Oxidationsmittel",
+           "Dabei können sehr giftige Gase entstehen, die man nicht sicher sieht oder riecht. Das Programm stellt diese Reaktion deshalb nicht nach.",
+           "Lebensgefahr beim Einatmen. Nie mischen, nie zusammen erhitzen und Abfälle getrennt sammeln.", False),
+    Sperre("ammoniak", "Halogen mit Ammoniak",
+           "Aus Iod oder Brom und Ammoniak können giftige und gefährlich instabile Stoffe entstehen. Das Programm stellt diese Reaktion deshalb nicht nach.",
+           "Vergiftungs- und Explosionsgefahr. Nie mischen, auch nicht in kleinen Mengen. Auch Chlorreiniger und Ammoniak gehören nie zusammen.", False),
+    Sperre("saeure_organisch", "Konzentrierte oder oxidierende Säure mit organischem Stoff",
+           "Solche Säuren greifen organische Stoffe an und werden dabei sehr heiß. Die Reaktion kann sich selbst beschleunigen und gefährliche Stoffe bilden, "
+           "deshalb ist sie gesperrt.", "Brand- und Explosionsgefahr, schwere Verätzungen, giftige Gase. Nie mischen, auch nicht im Abfallbehälter."),
+    Sperre("saeure_oxid", "Konzentrierte Schwefelsäure mit Oxidationsmittel",
+           "Die Säure macht aus dem Oxidationsmittel sehr aggressive und teils instabile Stoffe. Der Verlauf lässt sich nicht verlässlich vorhersagen, deshalb ist "
+           "die Reaktion gesperrt.", "Explosionsgefahr, schwere Verätzungen, giftige Dämpfe. Nie mischen und nie zusammen lagern."),
+    Sperre("peroxid", "Wasserstoffperoxid mit organischem Stoff",
+           "Oft passiert zuerst nichts, dann kann die Reaktion plötzlich heftig werden. Außerdem können instabile Stoffe entstehen. Deshalb ist sie gesperrt.",
+           "Explosionsgefahr und Verätzungen. Nie mischen, nie erhitzen und nie in geschlossenen Gefäßen aufbewahren."),
+    Sperre("alkali", "Alkalimetall mit Schwefel oder Iod",
+           "Lithium, Natrium, Kalium und Calcium können mit diesen Stoffen schlagartig und sehr heiß reagieren. Das Programm stellt diese Reaktion deshalb nicht nach.",
+           "Brand- und Verpuffungsgefahr. Nie zusammenbringen, verreiben oder erhitzen. Metallbrände nie mit Wasser löschen."),
+    Sperre("brandgemisch", "Oxidationsmittel mit brennbarem Stoff",
+           "Der eine Stoff liefert den Sauerstoff, mit dem der andere verbrennt. So ein Gemisch braucht keine Luft, lässt sich nicht ersticken und kann sehr heftig "
+           "reagieren. Deshalb ist die Reaktion gesperrt.", "Brand- und Explosionsgefahr. Wärme, Funken oder Reibung können genügen. Nie mischen, nie verreiben und getrennt lagern."),
+    Sperre("oxidloesung", "Oxidierende Lösung mit organischem Stoff",
+           "Was entsteht und wie schnell, hängt stark von Konzentration, Temperatur und Säuregehalt ab. Das Programm kann den Verlauf nicht verlässlich berechnen, "
+           "deshalb ist die Reaktion gesperrt.", "Das Gemisch kann sich erhitzen, spritzen oder reizende Gase abgeben. Nicht erwärmen, nicht verschließen, Reste nicht eintrocknen lassen.", False),
+)}
+SALZ_OXID = {"KMnO4", "K2Cr2O7", "K2CrO4", "NH4Cr", "KNO3", "NaNO3", "PbNO3s", "CuNO3", "AgNO3s", "ZnNO3", "BaNO3", "CaNO3", "NaNO2", "KNO2", "MnO2", "Na2O2", "KO2"}
 BRENNEND = {"S_p", "C_p", "Fe_p", "Al_p", "Zn_p", "Mg_p", "Mg_s", "Cu_p", "Na_s", "K_s", "Li_s", "Ca_s"}
+BRENNFLUESSIG = {"EtOH", "Glyc", "Bzn", "Oel", "EtAc"}
+ORGANISCH = BRENNFLUESSIG | {"Glc", "Glc_s", "Cit", "CitH3"}
+SCHWACH_ORGANISCH = {"Tensid", "Staerke", "Luminol", "Lum_s"}     # nur in kleinen Mengen und verdünnt im Regal
 CYANID = {"FeCN3", "FeCN4", "SCN", "PB", "Cu2FeCN", "ZnFeCN", "AgFeCN", "AgSCN", "KSCNs"}
+ALKALIMETALL = {"Na_s", "K_s", "Li_s", "Ca_s"}
+# Oxidationsmittel in Lösung -> organische Stoffe, deren Reaktion gerechnet wird oder schon anders gemeldet ist
+LOESUNG_OXID = {"MnO4": {"EtOH", "Glc"}, "CrO4": {"EtOH", "Glc"}, "ClO": {"Glc", "Cit"}, "Cl2aq": {"Glc", "Cit"}, "Br2": {"Glc", "Bzn"}, "Nit": set()}
+MERKLICH = 2e-5                           # mol
 
 
-UNBEKANNT = "Keine Reaktion hinterlegt"
+def _brandgemisch(n):
+    """Paare aus festem Oxidationsmittel und Brennstoff, für die keine Reaktion hinterlegt ist."""
+    da = [o for o in SALZ_OXID if n.get(o, 0.0) > MERKLICH]
+    if not da:
+        return []
+    stoffe = [k for k in BRENNEND | BRENNFLUESSIG | {"Glc_s", "CitH3", "Lum_s"} if n.get(k, 0.0) > MERKLICH]
+    return [(o, b) for o in da for b in stoffe if not (
+        (o, b) == ("KMnO4", "Glyc") or o in ("Na2O2", "KO2") and b in ALKALIMETALL or any(o in r.minus and b in r.minus for r in REGELN))]
 
 
+def sperre(i):
+    """(Sperre, beteiligte Stoffe) für eine gesperrte Mischung, sonst None."""
+    n = {k: x for k, x in i.n.items() if x > MERKLICH}
+    if len(n) < 2:
+        return None
+
+    def treffer(key, *gruppen):
+        namen = []
+        for g in gruppen:
+            for k in sorted(g, key=lambda q: -n.get(q, 0.0)):
+                q = TEILCHEN[k].name if k in TEILCHEN else FEST[k].name
+                if q not in namen:
+                    namen.append(q)
+        return SPERREN[key], namen[:4]
+    da = set(n)
+    sp, v = i.spezies(), i.v_wasser()
+    nass = v > 0.4
+    konz = i["H2SO4"] > 0.5 * i["H2O"] and i["H2SO4"] > 1e-4
+    oxsauer = nass and "NO3" in n and i.c("NO3") > 0.3 and sp.H > 0.5
+    org = da & ORGANISCH
+    cyan = da & CYANID
+    if cyan and (konz or oxsauer or nass and sp.H > 2):
+        return treffer("cyan", cyan, da & {"H2SO4", "Cl", "NO3", "SO4"})
+    if cyan & {"SCN", "KSCNs"} and nass and da & {"ClO", "Cl2aq", "Br2", "MnO4", "H2O2"}:
+        return treffer("cyan", cyan, da & {"ClO", "Cl2aq", "Br2", "MnO4", "H2O2"})
+    halogen = da & {"I2", "I2_s", "Br2"}
+    if halogen and (sp.frei.get("NH3", 0.0) > 0.01 and "NH3" in n or i.kopf.get("NH3g", 0.0) > 0.03):
+        return treffer("ammoniak", halogen, da & {"NH3"})
+    if (konz or oxsauer) and (org - ({"Glc", "Glc_s"} if konz and "NO3" not in n else set()) or konz and da & SCHWACH_ORGANISCH):
+        return treffer("saeure_organisch", da & ({"H2SO4", "NO3"} if konz else {"NO3"}), org | da & SCHWACH_ORGANISCH)
+    salze = da & (SALZ_OXID | {"MnO4", "CrO4", "Nit", "NO3", "H2O2"})
+    if konz and salze:
+        return treffer("saeure_oxid", {"H2SO4"}, salze)
+    if i.c("H2O2") > 1.0 and (org or sp.frei.get("HAc", 0.0) > 0.1):
+        return treffer("peroxid", {"H2O2"}, org or {"Ac"})
+    ohne_wasser = not nass or i["H2O"] * 18.07 < 0.3 * v
+    if ohne_wasser:
+        if da & ALKALIMETALL and da & {"S_p", "I2_s"}:
+            return treffer("alkali", da & ALKALIMETALL, da & {"S_p", "I2_s"})
+        paare = _brandgemisch(n)
+        if paare:
+            return treffer("brandgemisch", {o for o, _b in paare}, {b for _o, b in paare})
+    if nass:
+        for ox, gerechnet in LOESUNG_OXID.items():
+            rest = org - gerechnet - {"Glc_s", "CitH3"}
+            if ox in n and rest and i.c(ox) > 2e-3 and (ox != "Nit" or sp.ph < 5.5):
+                return treffer("oxidloesung", {ox}, rest)
+    return None
+
+
+# ====================================================================== Einschätzung, wenn nichts passiert
 def beurteile(i):
     """(Titel, Text) für eine Mischung, in der gerade nichts abläuft."""
     n = {k for k, x in i.n.items() if x > 1e-8 and k not in ("H2O", "O2aq")}
     sp = i.spezies()
-    unbekannt = (UNBEKANNT, "Für diese Mischung kennt das Programm keine gemeinsame Reaktion. Das heißt nicht, dass in echt nichts passiert.")
-    stark_sauer = i["H2SO4"] > 0 or sp.H > 2 or sp.H > 0.5 and "NO3" in n
-    if (n & {"NH3", "NH4Cl"} or i.kopf.get("NH3g", 0) > 0.01) and n & {"I2", "I2_s", "Br2", "Cl2aq"}:
-        return unbekannt
-    if n & ORGANISCH and (n & OXIDIEREND or stark_sauer) or n & CYANID and stark_sauer or i["H2SO4"] > 0.5 * i["H2O"] and n & OXIDIEREND:
-        return unbekannt
-    if n & OXIDIEREND & set(FEST) and n & BRENNEND and i.v_wasser() < 0.4 and not any(all(k in i.n for k in r.minus) and len(r.minus) > 1 for r in REGELN):
-        return unbekannt
+    zu = sperre(i)
+    if zu is not None:
+        return "Gesperrt: " + zu[0].titel, f"Warum gesperrt: {zu[0].grund} Warnhinweis: {zu[0].warnung}"
+    if i.v_wasser() > 0.4 and n & (ORGANISCH | SCHWACH_ORGANISCH) and (n & (SALZ_OXID | set(LOESUNG_OXID) | {"H2O2"}) or sp.H > 0.5):
+        if "Bzn" in n and n & {"Br2", "I2"}:
+            return "Zwei Schichten", "Das Benzin schwimmt auf dem Wasser. Beim Schütteln wandert das Halogen in die obere Schicht."
+        if "Luminol" in n and "H2O2" in n and sp.OH > 1e-3:
+            return "Es fehlt ein Katalysator", "Luminol und Wasserstoffperoxid leuchten erst mit einem Katalysator, zum Beispiel rotem Blutlaugensalz."
+        return "Keine rasche Reaktion", "Bei Raumtemperatur ist kurzfristig nichts zu sehen. Langsame Veränderungen über Stunden berechnet das Programm nicht."
     if i.v_wasser() <= 0.4 and i.v_oel() <= 0.4:
         kann = [r for r in REGELN if all(k in i.n for k in r.minus) and i.t < r.T]
         kann.sort(key=lambda r: (-len(r.minus), r.T))

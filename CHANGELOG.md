@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.2.0
+
+- Gesperrte Reaktionen haben jetzt eine allgemeine Begründung und einen Warnhinweis, sortiert in acht Gefahrengruppen
+- Anzeige im Laborjournal (auch in der gespeicherten Textdatei), in der Karte „Inhalt“ und als Schild im 3D-Bild
+- Gesperrte Mischungen lassen sich weder anzünden noch durch Erhitzen starten
+- Harmlose Mischungen wie Wasserstoffperoxid und Spülmittel gelten nicht mehr als unbekannt, sondern werden passend erklärt
+
 ## 1.1.0
 
 - Stoffe reagieren jetzt auch außerhalb der geführten Versuche: allgemeine Regeln für Redoxreaktionen, Metalle, Fällungen,

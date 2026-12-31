@@ -553,12 +553,16 @@ class Ansicht3D(QOpenGLWidget):
                 self._schild(p, r.center().x(), r.top() - 10, self.kurztext(self.unter_maus))
         if self.modus:
             self._schild(p, W / 2, 48, [self.modus, "Esc bricht ab"], T.TEAL)
-        gift, feuer = self.labor.gefahren()
+        gift, feuer, gesperrt = self.labor.gefahren()
+        y = 52 + (46 if self.modus else 0)
         if gift or feuer:
             z = ["⚠ " + " · ".join((["Feuer"] if feuer else []) + (["Giftiges Gas"] if gift else []))]
             if gift:
                 z.append(", ".join(f"{GASE[k][0]} ({GASE[k][1]})" for k in gift))
-            self._schild(p, W / 2, 52 + (46 if self.modus else 0), z, T.ROT)
+            self._schild(p, W / 2, y, z, T.ROT)
+            y += 15 * len(z) + 16
+        if gesperrt:
+            self._schild(p, W / 2, y, ["⚠ Reaktion gesperrt", *gesperrt[:3]], T.ROT)
         if not self.labor.geraete and not self._abwurf:
             fo = QFont(self.font())
             fo.setPointSizeF(12)

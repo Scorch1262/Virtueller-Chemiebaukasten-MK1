@@ -102,6 +102,7 @@ class Geraet:
         self.kondensat = []                               # Kühler: Warteschlange (Restzeit, Portion)
         self.kathode = 0.0                                # abgeschiedenes Kupfer in mol
         self.pruefen = None                               # nach einer Zugabe: [Restzeit, gemeldete Vorgänge]
+        self.sperre = None                                # gesperrte Mischung: (Sperre, beteiligte Stoffe)
         self.tropfrest = 0.0
         self.M = np.eye(4)
 
@@ -414,8 +415,8 @@ class Labor:
         return x, z
 
     # ------------------------------------------------------------------ Journal
-    def notiz(self, titel, text="", geraet=None, art="info", key=""):
-        self.journal.append({"zeit": self.laborzeit, "titel": titel, "text": text, "geraet": geraet.name if geraet else "", "art": art, "key": key})
+    def notiz(self, titel, text="", geraet=None, art="info", key="", warnung=""):
+        self.journal.append({"zeit": self.laborzeit, "titel": titel, "text": text, "geraet": geraet.name if geraet else "", "art": art, "key": key} | ({"warnung": warnung} if warnung else {}))
         if len(self.journal) > 400:
             del self.journal[:100]
 
@@ -690,6 +691,8 @@ class Labor:
                 b.warten, b.gleich = 0.0, None
         else:
             b.farbe_alt = None
+        if (self.bild_nr + g.nr) % 6 == 0:
+            self._sperren(g)
         self._pruefen(g, dt, tempo)
         if i.ereignisse:
             liste = {}
@@ -1091,7 +1094,7 @@ class Labor:
         """Nach einer Zugabe von Hand: Falls nichts passiert, sagt das Journal warum."""
         i = g.inhalt
         if i is not None:
-            g.pruefen = [3.0, {k for k in i.gemeldet if not k.startswith("gift:")}, len([k for k in i.n if k != "O2aq"])]
+            g.pruefen = [3.0, set(i.gemeldet), len([k for k in i.n if k != "O2aq"])]
 
     def _pruefen(self, g, dt, tempo):
         q, i = g.pruefen, g.inhalt
@@ -1101,16 +1104,38 @@ class Labor:
         if q[0] > 0:
             return
         g.pruefen = None
-        neu = {k for k in i.gemeldet if not k.startswith("gift:")} - q[1]
+        neu = {k for k in i.gemeldet - q[1] if not k.startswith(("gift:", "sperre:"))}
         stoffe = [k for k in i.n if k != "O2aq" and (k in FEST or i.n[k] > 1e-7)]
-        if i.brand or i.feuer > 0 or len(stoffe) < 2 or q[2] == 0:
+        if g.sperre or i.brand or i.feuer > 0 or len(stoffe) < 2 or q[2] == 0:
             return
-        laeuft = [k for k in i.aktiv if not k.startswith("loesen:")]
+        if neu or any(not k.startswith("loesen:") for k in i.aktiv):
+            return
         titel, text = reaktionen.beurteile(i)
-        nebenbei = {"verduennen", "sieden", "neutral", "eis"}   # sagt nichts über die eigentliche Mischung
-        if (neu or laeuft) and not (titel == reaktionen.UNBEKANNT and all(k in nebenbei or k.startswith("loesen:") for k in [*neu, *laeuft])):
-            return
         self.notiz(titel, text, g, "hinweis")
+
+    def _sperren(self, g):
+        """Erkennt gesperrte Mischungen, erklärt sie im Journal und hält Feuer und trockene Reaktionen an."""
+        i = g.inhalt
+        neu = reaktionen.sperre(i)
+        if neu is None:
+            g.sperre, i.halt, g.sperre_neu = None, False, None
+            return
+        if g.sperre is None or g.sperre[0] is not neu[0]:
+            # Beim Eingießen gibt es kurze Übergangszustände: erst beim dritten gleichen Befund melden
+            letzter, zahl = getattr(g, "sperre_neu", None) or (None, 0)
+            g.sperre_neu = (neu[0].key, zahl + 1 if letzter == neu[0].key else 1)
+            if g.sperre_neu[1] < 3:
+                return
+        g.sperre, i.halt = neu, neu[0].feuer
+        if i.halt:
+            i.gasflamme = None
+        if "sperre:" + neu[0].key not in i.gemeldet:
+            i.gemeldet.add("sperre:" + neu[0].key)
+            self._sperrnotiz("Gesperrt: " + neu[0].titel, g)
+
+    def _sperrnotiz(self, titel, g):
+        z, stoffe = g.sperre
+        self.notiz(titel, f"Beteiligt: {', '.join(stoffe)}. Warum gesperrt: {z.grund}", g, "sperre", "sperre:" + z.key, z.warnung)
 
     def _flamme_zuendet(self, brenner, ziel, dt):
         """Der Brenner entzündet brennbare Dämpfe über offenen Gefäßen, bei Benzin auch ein Stück entfernt."""
@@ -1385,7 +1410,7 @@ class Labor:
             for k, x in g.bild.kopf.items():
                 if k in GIFTIG and x * g.inhalt.luftraum > 3 and "gift:" + k in g.inhalt.gemeldet:
                     gift[k] = max(gift.get(k, 0), x)
-        return sorted(gift, key=gift.get, reverse=True)[:3], feuer
+        return sorted(gift, key=gift.get, reverse=True)[:3], feuer, list(dict.fromkeys(g.sperre[0].titel for g in self.geraete if g.sperre))
 
     # ------------------------------------------------------------------ Stücke und Wachstum
     def _stuecke(self, g, dt, tempo):
@@ -2128,10 +2153,17 @@ class Gasprobe(Ablauf):
         if self.ergebnis is None and self.t > 0.75:
             h2, o2, co2 = kopf.get("H2", 0), kopf.get("O2", 0), kopf.get("CO2", 0)
             was = []
-            if g.inhalt is not None and self.brennend and co2 < 0.25:
+            if g.inhalt is not None and self.brennend:
+                labor._sperren(g)
+            if self.brennend and g.sperre and g.sperre[0].feuer:
+                self.ergebnis = "gesperrt"
+                labor._sperrnotiz("Anzünden gesperrt: " + g.sperre[0].titel, g)
+            elif g.inhalt is not None and self.brennend and co2 < 0.25:
                 g.inhalt.kopf, g.inhalt.offen = g.bild.kopf, True
                 was = reaktionen.zuenden(g.inhalt)
-            if was:
+            if self.ergebnis == "gesperrt":
+                pass
+            elif was:
                 self.ergebnis = "zuendet"
             elif g.inhalt is not None and (g.inhalt.feuer > 0 or g.inhalt.brand):
                 self.ergebnis = "brennt schon"

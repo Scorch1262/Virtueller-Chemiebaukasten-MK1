@@ -75,6 +75,8 @@ def pruefen(schreibe):
     for _ in range(300):
         i.schritt(1 / 15)
     soll("Freie Reaktion: Eisen und Schwefel", i["FeS"] > 0.06)
+    zu = reaktionen.sperre(frei([("kno3", 5), ("schwefel", 2)], 1))
+    soll("Gesperrte Mischung mit Begründung und Warnhinweis", zu is not None and bool(zu[0].grund and zu[0].warnung))
     knall = Labor()
     g = knall.neu("becher250")
     zugabe(knall, g, "wasser", 120)

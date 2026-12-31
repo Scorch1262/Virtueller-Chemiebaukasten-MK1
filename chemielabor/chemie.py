@@ -118,6 +118,7 @@ class Inhalt:
         self.dunst = {}                   # Gas von der Oberfläche in ml, ohne Blasen
         self.flaeche = 20.0               # Flüssigkeitsoberfläche in cm²
         self.gasflamme = None             # Gas, das an der Öffnung brennt
+        self.halt = False                 # gesperrte Mischung: Feuer und trockene Reaktionen ruhen
         self.auf_wasser = {}              # brennende Alkalimetalle: Stoff -> Flammenstärke
         self.gas = {}                     # seit dem letzten Abholen entstandenes Gas in ml
         self.dampf = {}                   # verdampft, in mol

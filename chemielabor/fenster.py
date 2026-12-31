@@ -383,6 +383,12 @@ class Hauptfenster(QMainWindow):
         self.l_aktiv.setTextFormat(Qt.RichText)
         self.l_aktiv.setWordWrap(True)
         self.k_inhalt.inhalt.addWidget(self.l_aktiv)
+        self.l_sperre = QLabel()
+        self.l_sperre.setTextFormat(Qt.RichText)
+        self.l_sperre.setWordWrap(True)
+        self.l_sperre.setStyleSheet(f"border:1px solid {T.ROT}; border-radius:4px; padding:7px;")
+        self.l_sperre.hide()
+        self.k_inhalt.inhalt.addWidget(self.l_sperre)
         v.addWidget(self.k_inhalt)
         # Messkurve
         self.k_kurve = Karte("Messkurve")
@@ -914,6 +920,7 @@ class Hauptfenster(QMainWindow):
             zeilen = [(GASE[k][0], GASE[k][1], f"{z_(x, 1)} ml") for k, x in sorted(g.gas.items(), key=lambda q: -q[1]) if x > 0.05]
             self.farbfeld.setze(QColor(T.FELD))
             self.l_aktiv.hide()
+            self.l_sperre.hide()
         else:
             v, nass = i.volumen(), i.v_wasser() > 0.5
             wv.setText(z_(v, 1 if v < 100 else 0))
@@ -962,6 +969,11 @@ class Hauptfenster(QMainWindow):
             self.l_aktiv.setText("".join(f"<div style='color:{T.AMBER};font-size:8.5pt'>▸ {a}</div>" for a in akt[:4]))
             if i.t > 500:
                 wt.setText(z_(i.t, 0))
+            self.l_sperre.setVisible(g.sperre is not None)
+            if g.sperre is not None:
+                q = g.sperre[0]
+                self.l_sperre.setText(f"<b style='color:{T.ROT}'>Gesperrt: {q.titel}</b><br><span style='font-size:8.5pt'><span style='color:{T.GEDAEMPFT}'>Warum gesperrt:</span> {q.grund}<br>"
+                                      f"<span style='color:{T.AMBER}'>⚠ Warnhinweis:</span> {q.warnung}</span>")
         t = "".join(f"<tr><td style='padding:1px 0'>{q[0]}</td><td style='color:{T.GEDAEMPFT};padding:1px 6px;font-size:8.5pt'>{q[1]}</td><td align=right style='padding:1px 0;white-space:nowrap'>{q[2]}</td></tr>"
                     for q in zeilen[:11])
         if len(zeilen) > 11:
@@ -977,9 +989,10 @@ class Hauptfenster(QMainWindow):
         t = []
         for j in self.labor.journal[:-26:-1]:
             m, s = divmod(int(j["zeit"]), 60)
-            f = {"reaktion": T.AMBER, "warnung": T.ROT}.get(j["art"], T.TEXT)
+            f = {"reaktion": T.AMBER, "warnung": T.ROT, "sperre": T.ROT}.get(j["art"], T.TEXT)
             t.append(f"<p style='margin:0 0 7px 0'><span style='color:{T.TEAL};font-size:8pt'>{m}:{s:02d}</span>&nbsp; <span style='color:{f}'>{j['titel']}</span>"
-                     + (f"<br><span style='color:{T.GEDAEMPFT};font-size:8.5pt'>{j['text']}{' · ' + j['geraet'] if j['geraet'] else ''}</span>" if j["text"] or j["geraet"] else "") + "</p>")
+                     + (f"<br><span style='color:{T.GEDAEMPFT};font-size:8.5pt'>{j['text']}{' · ' + j['geraet'] if j['geraet'] else ''}</span>" if j["text"] or j["geraet"] else "")
+                     + (f"<br><span style='color:{T.AMBER};font-size:8.5pt'>⚠ Warnhinweis:</span> <span style='font-size:8.5pt'>{j['warnung']}</span>" if j.get("warnung") else "") + "</p>")
         self.l_journal.setText("".join(t) or f"<span style='color:{T.GEDAEMPFT}'>Hier erscheinen Zugaben und erkannte Reaktionen mit Gleichung.</span>")
 
     # ================================================================== Dateien
@@ -1077,7 +1090,7 @@ class Hauptfenster(QMainWindow):
             with open(p, "w", encoding="utf-8") as f:
                 for j in self.labor.journal:
                     m, s = divmod(int(j["zeit"]), 60)
-                    f.write(f"{m}:{s:02d}  {j['titel']}\n" + (f"       {j['text']}\n" if j["text"] else "") + (f"       ({j['geraet']})\n" if j["geraet"] else ""))
+                    f.write(f"{m}:{s:02d}  {j['titel']}\n" + (f"       {j['text']}\n" if j["text"] else "") + (f"       Warnhinweis: {j['warnung']}\n" if j.get("warnung") else "") + (f"       ({j['geraet']})\n" if j["geraet"] else ""))
         except OSError as e:
             QMessageBox.warning(self, "Speichern nicht möglich", str(e))
             return
@@ -1114,7 +1127,7 @@ class Hauptfenster(QMainWindow):
     def info(self):
         self._dialog("Über dieses Programm", f"<h3>{APP_NAME} · v{__version__}</h3><p>Virtuelles Chemielabor. Alles wird auf diesem Rechner berechnet, es werden keine Daten übertragen.</p>"
                      f"<p style='color:{T.AMBER}'>Die Rechnung ist vereinfacht und dient der Veranschaulichung. Sie ist keine Anleitung für echte Versuche: Mengen, Gefahren und Schutzmaßnahmen gehören dort zu einer Fachkraft.</p>"
-                     "<p>Sprengstoffe, Kampfstoffe und Drogen sind nicht enthalten. Kennt das Programm für eine Mischung keine Reaktion, steht das im Laborjournal.</p>"
+                     "<p>Sprengstoffe, Kampfstoffe und Drogen sind nicht enthalten. Gefährliche Mischungen, deren Reaktion gesperrt ist, erklärt das Programm mit Begründung und Warnhinweis.</p>"
                      f"<p style='color:{T.GEDAEMPFT}'>Qt 6 / PySide6 (LGPL 3) · NumPy (BSD) · ModernGL (MIT)<br>Grafik: {self.sicht.zeichner.info['GL_RENDERER'] if self.sicht.zeichner else 'keine'}</p>").exec()
 
     def _gl_fehler(self, text):

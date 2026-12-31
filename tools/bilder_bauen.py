@@ -145,6 +145,22 @@ warte(1.5)
 f.stoff_fragen("kscn", e, s.bildpunkt(e.mund()))
 foto("aufbau.png")
 f.popup.schliessen()
+# 3b. gesperrte Mischung
+f.neu()
+for k in ("abdampf", "becher250", "erlen250"):
+    f.geraet_dazu(k)
+l = s.labor
+for g, x, stoffe in zip(l.geraete, (-15, 0, 15), ((("zucker", 6), ("kno3", 8)), (("wasser", 100), ("tinte", 0.5)), (("cuso4l", 90, 0.5),))):
+    g.x, g.z = x, 0
+    for z in stoffe:
+        g.inhalt.zugeben(chemikalie_portion(*z))
+vor(3)
+f.stapel.setCurrentIndex(2)
+f.reiter.button(2).setChecked(True)
+s.waehle(l.geraete[0])
+s.flug(((-2, 8, 0), 84, 0.0, 0.24))
+warte(1.5)
+foto("gesperrt.png")
 # 4. Übersicht der Versuche
 tafel = [("garten", 5, 18, None, 1), ("elefant", 2, 5.5, None, 1), ("luminol", 2, 5, None, 0.04), ("silberbaum", 2, 22, None, 1), ("flammen", 6, 1.5, ((1, 14, 0), 40, 0.0, 0.08), 0.45),
          ("goldregen", 2, 7, ((10, 6.5, 1), 26, 0.05, 0.14), 1), ("elektrolyse", 1, 9, None, 1), ("waermekissen", 2, 9, ((0, 10, -2), 26, 0, 0.2), 1), ("rotkohl", 2, 3, None, 1)]
