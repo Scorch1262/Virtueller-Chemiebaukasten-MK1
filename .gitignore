@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+build/
+dist/
+paket/
+.venv/
+*.log
+offline_build_kit/pakete_windows/
+offline_build_kit/pakete_windows.zip
+offline_build_kit/pakete_mac/
+offline_build_kit/arbeit/
+offline_build_kit/ausgabe/

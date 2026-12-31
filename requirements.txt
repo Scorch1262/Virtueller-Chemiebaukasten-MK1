@@ -1,0 +1,4 @@
+PySide6-Essentials==6.12.1
+moderngl==5.13.0
+numpy==2.4.6; python_version < "3.12"
+numpy==2.5.3; python_version >= "3.12"

@@ -1,1 +1,135 @@
-# Chemie-Labor-MK1
+# Chemie-Labor-MK1 · v1.0.0
+
+Virtuelles Chemielabor in 3D als lokales Programm für Windows (eine einzelne exe) und Mac mit Apple-Chip, keine Web-App.
+Aus Glasgeräten einen Aufbau zusammenstecken, Chemikalien zugeben und zusehen, was passiert: Flüssigkeiten ziehen Schlieren,
+Niederschläge sinken ab, Gase perlen, Kristalle wachsen, Dampf kondensiert im Kühler. Alles läuft offline, es werden keine
+Daten übertragen.
+
+![Destillation](docs/uebersicht.png)
+
+![Gießen und Elefantenzahnpasta](docs/animation.gif)
+
+| Titration mit Messkurve | Eigener Aufbau, Chemikalie zugeben |
+|---|---|
+| ![Titration](docs/titration.png) | ![Aufbau](docs/aufbau.png) |
+
+![Neun der Versuche](docs/versuche.png)
+
+> **Wichtig:** Die Rechnung ist vereinfacht und dient der Veranschaulichung. Sie ist keine Anleitung für echte Versuche. Dort
+> gehören Mengen, Gefahren und Schutzmaßnahmen in die Hand einer Fachkraft.
+
+## Bedienung
+
+| Was | Wie |
+|---|---|
+| Versuch starten | Links unter **Versuche** einen Aufbau wählen, dann **Nächster Schritt** oder **Automatisch** |
+| Gerät auf den Tisch | Unter **Geräte** ziehen oder anklicken |
+| Teile verbinden | Gerät an ein anderes ziehen, passende Anschlüsse leuchten auf und rasten ein |
+| Chemikalie zugeben | Unter **Chemikalien** auf ein Gefäß ziehen, Menge und Konzentration wählen |
+| Umfüllen | Gefäß auf ein anderes ziehen oder **Umfüllen …** |
+| Einstellen | Gerät anklicken: Gas, Luft, Temperatur, Rührer, Hahn, Höhe, Kippen, Spannung |
+| Gas auffangen | **Stopfen mit Gasableitung** aufsetzen, **Schlauch führen zu …** und Ziel anklicken |
+| Kamera | Freie Fläche oder rechte Maustaste ziehen, Mausrad zoomt, Umschalt verschiebt, Doppelklick geht nah heran |
+| Zeitraffer | 1× bis 100× für Reaktionen, Wärme und Ausfluss |
+| Tasten | Leertaste Pause, L Licht, R drehen, Entf entfernen, F nah heran, H Kamera zurück, Strg+Z rückgängig, F1 Hilfe |
+
+Rechts stehen Volumen, Temperatur, pH-Wert, Zusammensetzung, die Messkurve (auch als CSV) und das Laborjournal mit den
+erkannten Reaktionen samt Gleichung. Aufbauten lassen sich mit allen Inhalten speichern (`.labor`). Beim Beenden merkt sich das
+Programm den Tisch.
+
+## 25 geführte Versuche
+
+| Versuch | Worum es geht |
+|---|---|
+| Säure-Base-Titration | Natronlauge aus der Bürette in Salzsäure tropfen, bis der Indikator umschlägt. |
+| Destillation von Ethanol und Wasser | Kolben, Aufsatz, Liebigkühler und Vorlage: Ethanol siedet zuerst. |
+| Elefantenzahnpasta | Kaliumiodid zersetzt Wasserstoffperoxid schlagartig, Spülmittel macht daraus eine Schaumsäule. |
+| Chemischer Garten | Aus Salzkristallen wachsen in Wasserglas bunte Röhren nach oben. |
+| Goldregen | Blei(II)-iodid löst sich in der Hitze und fällt beim Abkühlen als goldene Plättchen aus. |
+| Flammenfärbung | Salze färben die Brennerflamme, jedes Metall hat seine eigene Farbe. |
+| Wasserstoff herstellen und nachweisen | Zink und Salzsäure entwickeln Wasserstoff, der Kolbenprober misst sein Volumen. |
+| Kohlenstoffdioxid und Kalkwasser | Marmor und Salzsäure liefern CO₂, es trübt Kalkwasser. |
+| Silberbaum | An Kupferdraht wachsen Silbernadeln, die Lösung wird blau. |
+| Verkupferter Nagel | Eisen verdrängt Kupfer aus der Lösung. |
+| Elektrolyse von Wasser | Strom zerlegt Wasser in Wasserstoff und Sauerstoff, ein Indikator zeigt Säure und Lauge. |
+| Kupfer abscheiden mit Strom | An der Kathode wächst eine Kupferschicht, die Lösung verblasst. |
+| Leuchtendes Luminol | Chemolumineszenz: kaltes blaues Licht aus dem Kolben. |
+| Blue-Bottle-Versuch | Schütteln färbt blau, Stehen entfärbt wieder. |
+| Rotkohl-Regenbogen | Der Küchenindikator zeigt sechs verschiedene pH-Werte. |
+| Fällen und Filtrieren | Kupferhydroxid ausfällen und mit dem Filter abtrennen. |
+| Kupfersulfat und Kristallwasser | Erhitzen macht das blaue Salz weiß, ein Schuss Wasser bringt das Blau zurück. |
+| Ioduhr | Erst passiert nichts, dann wird die Lösung schlagartig blauschwarz. |
+| Öl und Wasser trennen | Schütteln, warten, unten ablassen. |
+| Farbwechsel mit Wärme | Cobaltchlorid in Salzsäure: kalt rosa, heiß blau. |
+| Natron-Vulkan | Natron, Spülmittel und Essig schäumen über. |
+| Kristalle aus heißer Lösung | Kaliumnitrat löst sich heiß sehr gut und kristallisiert beim Abkühlen in Nadeln. |
+| Heißes Eis (Taschenwärmer) | Eine übersättigte Natriumacetat-Lösung erstarrt am Impfkristall und wird heiß. |
+| Silberspiegel | Traubenzucker reduziert Silber-Ionen, das Reagenzglas wird zum Spiegel. |
+| Magnesium verbrennen | Gleißend weißes Licht und weißes Magnesiumoxid. |
+
+## 35 Geräte und 71 Chemikalien
+
+- **Glasgeräte:** Becherglas 100 ml, Becherglas 250 ml, Becherglas 600 ml, Erlenmeyerkolben 100 ml, Erlenmeyerkolben 250 ml, Erlenmeyerkolben 500 ml, Rundkolben 250 ml, Rundkolben 500 ml, Dreihalskolben 500 ml, Reagenzglas, Messzylinder 100 ml, Messkolben 250 ml, Kristallisierschale, Abdampfschale, Porzellantiegel, Bürette 50 ml, Scheidetrichter 250 ml, Tropftrichter 100 ml, Trichter mit Filterpapier, Destillieraufsatz, Liebigkühler, Vorstoß, Stopfen mit Gasableitung, Gummistopfen, Kolbenprober 100 ml
+- **Aufbau:** Stativ mit Klemme, Reagenzglasständer, Dreifuß mit Keramiknetz
+- **Wärme & Strom:** Bunsenbrenner, Heizplatte mit Magnetrührer, Netzgerät mit Elektroden, Magnesiastäbchen
+- **Messen:** Thermometer, pH-Meter, Laborwaage
+
+Die Chemikalien sind sortiert nach Haushalt, Säuren & Basen, Lösungen, Salze, Metalle & Stücke, Indikatoren & Farben.
+
+## Was gerechnet wird
+
+- **Lösungen:** pH-Wert aus der Ladungsbilanz mit schwachen Säuren und Basen, Löslichkeit und Fällung über Löslichkeitsprodukte,
+  Komplexe, sechs Indikatoren, Farbe aus Konzentration und Schichtdicke
+- **Reaktionen:** Metalle in Säure, Verdrängung edlerer Metalle, Gasentwicklung, Katalyse, Redoxreaktionen, Elektrolyse,
+  Chemolumineszenz, Verbrennung von Magnesium
+- **Wärme:** Lösungs- und Reaktionswärme, Brenner, Heizplatte, Wasserbad, Verdunsten, Sieden von Ethanol-Wasser-Gemischen
+- **Bewegung:** 3D-Strömung in jedem Gefäß (Schlieren, Rührwirbel, Wärmeströmung), Gießen nach Neigung und Füllhöhe, Schwappen,
+  Blasen, Absetzen, Schaum, Dampf, Kristallwachstum
+
+**Grenzen:** Es laufen nur die eingebauten Reaktionen ab, unbekannte Kombinationen mischen sich einfach. Jedes Gefäß ist chemisch
+gut durchmischt gerechnet, die Schlieren sind eine Darstellung darüber. Geschwindigkeiten sind auf gute Sichtbarkeit eingestellt.
+Heftige und gefährliche Versuche sind absichtlich nicht enthalten.
+
+## Bauen mit GitHub Actions
+
+Den ganzen Inhalt dieses Ordners in ein Repository legen, auch den versteckten Ordner `.github` (im Finder mit ⌘+Umschalt+Punkt
+sichtbar machen). Jeder Push auf `main` baut die exe und die Mac-App, testet beide und legt für jede neue Versionsnummer ein
+Release mit drei ZIP-Dateien an: Windows, Mac und Offline-Build-Kit. Die Version steht in `chemielabor/__init__.py`.
+
+- **Windows:** ZIP entpacken, `Chemie-Labor-MK1.exe` starten. Weil die exe nicht signiert ist, fragt Windows eventuell nach:
+  „Weitere Informationen“ › „Trotzdem ausführen“.
+- **Mac (Apple-Chip, ab macOS 14):** Beim ersten Start Rechtsklick auf die App › „Öffnen“. Lässt macOS das nicht zu, unter
+  Systemeinstellungen › Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
+
+## Bauen ohne Internet
+
+Der Ordner `offline_build_kit` baut die exe auf einem Windows-10-PC und die Mac-App auf dem Mac, beides offline. Der Mac lädt
+vorher einmal alle Pakete. Anleitung: [offline_build_kit/ANLEITUNG.md](offline_build_kit/ANLEITUNG.md).
+
+## Voraussetzungen
+
+Eine Grafikkarte mit OpenGL 3.3. Läuft das Bild zu langsam, senkt das Programm die Auflösung von selbst (einstellbar unter
+**Mehr › Darstellungsqualität**). Ohne passende Grafikkarte startet die exe mit dem Zusatz `--software`, dann aber langsam.
+
+## Ordner
+
+```
+Chemie-Labor-MK1.py       Startdatei
+Chemie-Labor-MK1.spec     Bauplan für exe und Mac-App
+chemielabor/              Programm
+  stoffe.py                 Stoffdaten und Chemikalienregal
+  chemie.py                 Gleichgewichte, Reaktionen, Wärme
+  stroemung.py              3D-Strömung im Gefäß
+  geraete.py, netz.py       Glas- und Laborgeräte als 3D-Modelle
+  labor.py                  Laborwelt, Verbindungen, Animationen
+  versuche.py               geführte Versuche
+  zeichner.py, schattierung.py   3D-Darstellung (OpenGL)
+  ansicht3d.py, fenster.py, bausteine.py, thema.py   Oberfläche
+  selbsttest.py             Prüfung der fertigen exe und App
+assets/                   Symbol und Vorschaubilder
+docs/                     Bilder für dieses README
+offline_build_kit/        Bauen ohne Internet
+tests/                    automatische Tests
+tools/                    erzeugt Symbole und README-Bilder
+lizenzen/, LIZENZEN.md    Lizenzen der Bibliotheken
+```
