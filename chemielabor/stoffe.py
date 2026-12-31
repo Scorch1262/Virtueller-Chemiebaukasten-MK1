@@ -76,10 +76,16 @@ TEILCHEN = {
     "Nit": T("Nitrit-Ionen", "NO₂⁻", 46.01, -1, (0.0, 0.05, 1.2)),
     "AgTS": T("Dithiosulfatoargentat", "[Ag(S₂O₃)₂]³⁻", 332.1, -3),
     "Glucs": T("Gluconat", "C₆H₁₁O₇⁻", 195.1, -1),
+    "For": T("Formiat", "HCOO⁻", 45.02, -1),
+    "Asc": T("Ascorbat", "C₆H₆O₆²⁻", 174.1, -2),
+    "Benz": T("Benzoat", "C₆H₅COO⁻", 121.1, -1),
     # Neutrales
     "H2O2": T("Wasserstoffperoxid", "H₂O₂", 34.01),
     "I2": T("Iod", "I₂", 253.8, 0, (22.0, 170.0, 620.0)),
     "Glc": T("Glucose", "C₆H₁₂O₆", 180.16),
+    "Sac": T("Saccharose", "C₁₂H₂₂O₁₁", 342.3),
+    "Urea": T("Harnstoff", "CO(NH₂)₂", 60.06),
+    "Dha": T("Dehydroascorbinsäure", "C₆H₆O₆", 174.1),
     "Br2": T("Brom", "Br₂", 159.8, 0, (1.0, 22.0, 165.0)),
     "Cl2aq": T("Chlor (gelöst)", "Cl₂", 70.9, 0, (0.6, 0.5, 9.0)),
     "NH2Cl": T("Chloramin", "NH₂Cl", 51.48),
@@ -100,6 +106,7 @@ SCHWACH = {
     "NH3": (0, (9.25,)), "SiO3": (-2, (9.8, 13.2)),
     "SO3": (-2, (1.85, 7.20)), "S2": (-2, (7.0, 12.9)), "PO4": (-3, (2.15, 7.20, 12.35)), "C2O4": (-2, (1.25, 4.27)), "CrO4": (-2, (6.5,)),
     "ClO": (-1, (7.53,)), "Nit": (-1, (3.25,)),
+    "For": (-1, (3.75,)), "Asc": (-2, (4.17, 11.57)), "Benz": (-1, (4.20,)),
 }
 # Metall-Ionen, die OH⁻ binden: Ladung, [(Zahl der OH, lg β)]
 HYDROXO = {
@@ -709,4 +716,5 @@ def chemikalie_portion(schluessel, menge, konz=None):
 
 
 def einheit(schluessel):
+    """Einheit der Mengenangabe: g für Festes, ml für Flüssiges und Gase."""
     return "g" if CHEMIKALIEN[schluessel].art == "fest" else "ml"

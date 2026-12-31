@@ -9,9 +9,12 @@ import numpy as np
 from .chemie import GASVOL, RAUM, Inhalt
 from .geraete import KORK_HOEHE, TYPEN
 from .netz import drehe, verschiebe
-from . import reaktionen
+from . import formel, reaktionen
 from .stoffe import BRENNGAS, CHEMIKALIEN, FEST, FLAMMEN, GASE, GIFTIG, chemikalie_portion
 from .stroemung import Stroemung
+
+DAMPF = {g for g, _p in reaktionen.DAEMPFE.values()}
+LEICHT = {k for k, (flamm, *_r) in reaktionen.BRENNSTOFF.items() if flamm < 0}   # zünden auch auf Abstand
 
 G = 981.0
 TISCH = (62.0, 34.0)                      # halbe Breite und Tiefe der Arbeitsfläche
@@ -457,9 +460,6 @@ class Labor:
                 for ion, z in geloest.items():
                     probe.add(ion, z * 0.25 * v / 1000)
                 lokal = probe.farbe()
-        oel = "Oel" in stoffe and stoffe["Oel"] > 1e-6
-        if oel and i["H2O"] > 0.05:
-            i.emulsion = max(i.emulsion, 0.0)
         i.zugeben(stoffe, t)
         b.farbe_alt = i.farbe()
         if b.stroem.hoch == 0.0 or vorher < 1.0:
@@ -634,14 +634,15 @@ class Labor:
         n = max(1, math.ceil(zdt / 0.17))
         i.kopf, i.luftraum, i.offen = b.kopf, max(form.voll - i.volumen() - i.v_stuecke(), 2.0), aufsatz is None
         i.flaeche = math.pi * float(form.radius(form.hoehe(max(i.volumen(), 0.5)))) ** 2
-        rege = i.aktiv or w or i.brand or i.feuer > 0 or abs(i.t - RAUM) > 0.3
+        gase = sum(x > 0.01 for x in b.kopf.values()) > 1     # zwei Gase können miteinander reagieren
+        rege = i.aktiv or w or i.brand or i.feuer > 0 or gase or abs(i.t - RAUM) > 0.3
         aktiv = i.n and (rege or self.bild_nr % 6 == g.nr % 6)
         farbe_vor = i.farbe() if i.n else None
         if aktiv or not i.n:
             faktor = 1 if rege else 6
             for _ in range(n):
                 h = zdt / n * faktor
-                if i.n:
+                if i.n or gase:
                     i.schritt(h, 60.0 if getattr(g, "schuettelt", False) else 1.0)
                 i.heizen(w, h, g.typ.kuehlung)
         gas = dict(i.gas)
@@ -829,12 +830,7 @@ class Labor:
         for k, x in (dunst or {}).items():                # von der Oberfläche, ohne Blasen
             b.kopf[k] = min(1.0, b.kopf.get(k, 0.0) + x / luftraum)
         for k in GIFTIG:
-            x = gas.get(k, 0.0) + (dunst or {}).get(k, 0.0)
-            if x > 0 and "gift:" + k not in i.gemeldet:
-                q = i.uhr["gift:" + k] = i.uhr.get("gift:" + k, 0.0) + x
-                if q > 4.0:
-                    i.gemeldet.add("gift:" + k)
-                    self.notiz(f"Giftiges Gas: {GASE[k][0]}", f"{GASE[k][1]} ist {GIFTIG[k]}. In echt nur im Abzug und nie zu Hause.", g, "warnung")
+            self._giftnotiz(g, k, gas.get(k, 0.0) + (dunst or {}).get(k, 0.0))
         for k, x in gas.items():
             for a in b.kopf:
                 b.kopf[a] *= max(0.0, 1 - x / luftraum)
@@ -858,7 +854,7 @@ class Labor:
             for k in list(b.kopf):
                 rho = GASE[k][2]
                 tau = offen * (0.25 if rho < 0.5 else 0.6 if rho < 1.1 else 2.0 if k == "CO2" else 1.0) * max(1.0, 2.0 / max(form.rand, 0.4))
-                if k in ("EtOHg", "Bzng"):                # stellt sich nach dem Dampfdruck ein
+                if k in DAMPF:                            # stellt sich nach dem Dampfdruck ein
                     tau = 20.0
                 if brennt:                                # Auftrieb der Flamme zieht frische Luft nach
                     tau = min(tau, 2.0)
@@ -866,11 +862,21 @@ class Labor:
                 if b.kopf[k] < 0.002:
                     del b.kopf[k]
 
+    def _giftnotiz(self, g, k, ml):
+        i = g.inhalt
+        if ml > 0 and "gift:" + k not in i.gemeldet:
+            q = i.uhr["gift:" + k] = i.uhr.get("gift:" + k, 0.0) + ml
+            if q > 4.0:
+                i.gemeldet.add("gift:" + k)
+                self.notiz(f"Giftiges Gas: {GASE[k][0]}", f"{GASE[k][1]} ist {GIFTIG[k]}. In echt nur im Abzug und nie zu Hause.", g, "warnung")
+
     def _schlauch(self, ab, gas, dt, tempo):
         """Gas läuft durch Stopfen und Schlauch ins Ziel."""
-        z = ab.ziel
-        if z is None:
-            return
+        if ab.ziel is not None:
+            self.gas_zufuehren(ab.ziel, gas, tempo)
+
+    def gas_zufuehren(self, z, gas, tempo=1.0, tief=0.9):
+        """Gas (dict in ml) strömt in ein Gefäß oder einen Kolbenprober."""
         ml = sum(gas.values())
         if z.typ.key == "kolbenprober":
             frei = 100.0 - sum(z.gas.values())
@@ -885,12 +891,17 @@ class Labor:
             v = z.inhalt.volumen()
             if v > 3:
                 r = min(0.45 * form.rmax, 1.2)
-                self.blubbern(z, min(ml, 2.0) if tempo <= 2 else min(ml / tempo * 2, 2.0), (r, form.y0 + 0.9, 0), 0.13)
+                self.blubbern(z, min(ml, 2.0) if tempo <= 2 else min(ml / tempo * 2, 2.0), (r, form.y0 + tief, 0), 0.13)
             raum = max(form.voll - v, 2.0)
-            for k, x in gas.items():
-                rest = z.inhalt.gas_einleiten(k, x)
-                if k != "Luft" and rest > 0:
-                    z.bild.kopf[k] = min(1.0, z.bild.kopf.get(k, 0.0) + rest / raum)
+            rest = {k: z.inhalt.gas_einleiten(k, x) for k, x in gas.items()}
+            frisch = min(1.0, sum(rest.values()) / raum)
+            for k in z.bild.kopf:                         # das neue Gas verdrängt, was im Gefäß war
+                z.bild.kopf[k] *= 1 - frisch
+            for k, x in rest.items():
+                if k != "Luft" and x > 0:
+                    z.bild.kopf[k] = min(1.0, z.bild.kopf.get(k, 0.0) + x / raum)
+                if k in GIFTIG:
+                    self._giftnotiz(z, k, x)
 
     def _dampfweg(self, g, dampf, dt, tempo):
         i, b, form = g.inhalt, g.bild, g.typ.form
@@ -1024,7 +1035,7 @@ class Labor:
             r, rm = math.hypot(q[0], q[2]), ziel.typ.form.rmax * 0.8
             f = min(1.0, rm / r) if r > 0 else 1
             lokal = (float(q[0] * f), float(q[2] * f))
-        ab, tr, tf = portion.farbe(), 0.0, (1, 1, 1)
+        ab, tr, tf = portion.gussfarbe(), 0.0, (1, 1, 1)
         if portion.v_fest_fein() > 0:
             tf, tr, _m = portion.trueb()
         if rate < 1.1:                                    # einzelne Tropfen
@@ -1078,7 +1089,7 @@ class Labor:
         ml = portion.volumen()
         if ml < 1e-4:
             return
-        f = np.array(portion.farbe())
+        f = np.array(portion.gussfarbe())
         for q in self.pfuetzen:
             if math.hypot(q[0] - x, q[1] - z) < 2.0 + 1.6 * math.sqrt(q[2]):
                 q[3] = (np.array(q[3]) * q[2] + f * ml) / (q[2] + ml)
@@ -1090,11 +1101,11 @@ class Labor:
                 self.notiz("Etwas ist daneben gegangen", "Mit „Aufwischen“ verschwindet die Pfütze.", None, "warnung")
 
     # ------------------------------------------------------------------ Feuer, Knall, giftige Schwaden
-    def pruefe(self, g):
+    def pruefe(self, g, gas=None):
         """Nach einer Zugabe von Hand: Falls nichts passiert, sagt das Journal warum."""
         i = g.inhalt
         if i is not None:
-            g.pruefen = [3.0, set(i.gemeldet), len([k for k in i.n if k != "O2aq"])]
+            g.pruefen = [3.0, set(i.gemeldet), len([k for k in i.n if k != "O2aq"]), gas]
 
     def _pruefen(self, g, dt, tempo):
         q, i = g.pruefen, g.inhalt
@@ -1106,7 +1117,13 @@ class Labor:
         g.pruefen = None
         neu = {k for k in i.gemeldet - q[1] if not k.startswith(("gift:", "sperre:"))}
         stoffe = [k for k in i.n if k != "O2aq" and (k in FEST or i.n[k] > 1e-7)]
-        if g.sperre or i.brand or i.feuer > 0 or len(stoffe) < 2 or q[2] == 0:
+        if g.sperre or i.brand or i.feuer > 0:
+            return
+        if q[3] is not None:                              # ein Gas wurde eingeleitet
+            if not neu:
+                self.notiz(*reaktionen.beurteile_gas(i, q[3]), g, "hinweis")
+            return
+        if len(stoffe) < 2 or q[2] == 0:
             return
         if neu or any(not k.startswith("loesen:") for k in i.aktiv):
             return
@@ -1145,7 +1162,7 @@ class Labor:
                 continue
             i, kopf = g.inhalt, g.bild.kopf
             nah = g is ziel
-            if not nah and i["Bzn"] > 1e-3:
+            if not nah and any(k in LEICHT and x > 1e-3 for k, x in i.n.items()):
                 u = g.M[:3, 3]
                 nah = math.hypot(u[0] - o[0], u[2] - o[2]) < 15
             if nah and any(kopf.get(k, 0) > BRENNGAS[k][0] * 1.15 for k in BRENNGAS):
@@ -1231,7 +1248,7 @@ class Labor:
             return
         mund = g.mund()
         n = int(np.clip(ml * 3, 6, 26))
-        f = np.exp(-np.array(i.farbe()) * 0.5)
+        f = np.exp(-np.array(i.gussfarbe()) * 0.5)
         orte = []
         for _ in range(n):
             w = self.z.uniform(0, 6.28)
@@ -1321,13 +1338,13 @@ class Labor:
         i, b = g.inhalt, g.bild
         mund, gas = g.mund(), d["gas"]
         name = GASE[gas][0]
-        blau = gas in ("H2", "CO", "H2S", "EtOHg")
+        blau = gas in ("H2", "CO", "H2S", "EtOHg", "MeOHg", "CH4")
         farbe = (0.6, 0.75, 1.0) if blau else (1.0, 0.75, 0.35)
         self.knall = max(self.knall, 0.45 + 0.55 * st)
         self._funken(mund, int(16 + 24 * st), farbe, 30 + 30 * st, 50, 0.12, 0.4)
         self.feuerbaelle.append([mund, 0.0, 0.35 + 1.0 * st, (*farbe, 0.8 if blau else 0.0)])
         b.kondens = max(b.kondens, 0.7)
-        if gas in ("C2H2", "Bzng"):
+        if gas in ("C2H2", "Bzng", "Hexang", "Cyclohexang", "Octang", "Toluolg", "Benzolg"):
             for _ in range(6):
                 self._russ(mund + [0, self.z.uniform(2, 8), 0], 0.8)
         if d["rein"]:
@@ -1788,10 +1805,12 @@ class Labor:
             if g.kathode:
                 d["kathode"] = g.kathode
             aus.append(d)
-        return {"format": 1, "geraete": aus, "laborzeit": round(self.laborzeit, 1), "journal": self.journal[-100:]}
+        da = {k for g in self.geraete for k in [*(g.inhalt.n if g.inhalt is not None else ()), *(g.bild.kopf if g.inhalt is not None else ()), *g.gas]}
+        return {"format": 1, "stoffe": formel.benutzt(da), "geraete": aus, "laborzeit": round(self.laborzeit, 1), "journal": self.journal[-100:]}
 
     def aus_dict(self, d):
         self.leeren()
+        formel.registriere(d.get("stoffe"))               # eigene und aus Formeln gebaute Stoffe zuerst
         nach = {}
         for e in d.get("geraete", []):
             if e.get("typ") not in TYPEN:
@@ -1994,7 +2013,7 @@ class Zugeben(Ablauf):
         if self.pipette:
             p = Inhalt()
             p.n = dict(self.portion)
-            self.farbe = tuple(np.exp(-np.array(p.farbe()) * 0.45))
+            self.farbe = tuple(np.exp(-np.array(p.gussfarbe()) * 0.45))
             self.n = int(np.clip(menge / 0.12, 3, 14))
             self.dauer = self.n / 7.0
         else:
@@ -2059,6 +2078,37 @@ def _portion(teile):
     return p
 
 
+class Einleiten(Ablauf):
+    """Gas aus einem Glasrohr in ein Gefäß oder einen Kolbenprober leiten."""
+
+    def __init__(self, ziel, schluessel, menge):
+        super().__init__(ziel)
+        self.z, self.menge, self.da = ziel, menge, 0.0
+        self.gas = next(iter(CHEMIKALIEN[schluessel].teile))
+        self.dauer = float(np.clip(0.8 + menge / 90, 1.0, 5.0))
+
+    def schritt(self, labor, dt, tempo):
+        z = self.z
+        if z not in labor.geraete:
+            return True
+        self.t += dt
+        ein, t = 0.6, self.t
+        f = weich(t / ein) * (1 - weich((t - ein - self.dauer - 0.2) / 0.5))
+        tief = 1.0
+        if z.inhalt is not None:
+            m, form = z.mund(), z.typ.form
+            hub = min(m[1] - (z.M[1, 3] + form.y0) - 1.0, 19.0)   # bis knapp über den Boden, soweit das Rohr reicht
+            tief = max(0.9, m[1] - z.M[1, 3] - form.y0 - hub)
+            M = verschiebe(m + np.array([0, 3.0 - (hub + 3.0) * f, 0]))
+            labor.requisiten.append(("teil", TYPEN["lanze"], M, (1, 1, 1), min(1.0, f * 1.6), 0.0))
+        fort = float(np.clip((t - ein) / self.dauer, 0, 1))
+        d = fort - self.da
+        if d > 0:
+            self.da = fort
+            labor.gas_zufuehren(z, {self.gas: d * self.menge}, 1.0, tief)
+        return t > ein + self.dauer + 0.7
+
+
 class Umstecken(Ablauf):
     """Gerät wandert in einem Bogen an einen anderen Anschluss oder Tischplatz."""
 
@@ -2112,7 +2162,7 @@ class Schuetteln(Ablauf):
             if i.volumen() > 1:
                 b.welle = 1.0
                 i.schwebe = max(i.schwebe, min(1.0, i.schwebe + 3 * dt))
-                if i.v_oel() > 0.5 and i.v_wasser() > 0.5:
+                if i.v_oel() + i.v_schwer() > 0.5 and i.v_wasser() > 0.5:
                     i.emulsion = min(1.0, i.emulsion + 1.2 * dt)
                 b.schaum += dt * 9 * min(1, i.c("Tensid") / 0.004) * min(1, i.volumen() / 40)
                 labor.blubbern(g, 0.1, "ueberall", 0.10)
@@ -2183,12 +2233,22 @@ class Gasprobe(Ablauf):
                 self.ergebnis = "aus"
                 labor.notiz("Span erlischt", "Kohlenstoffdioxid verdrängt die Luft und erstickt die Flamme.", g, "reaktion")
                 labor.partikel.neu("rauch", p, (0, 8, 0), 0.4, 2.5, (0.7, 0.7, 0.7), 0.4)
+            elif any(k.startswith("x_") and x > 0.05 for k, x in kopf.items()):
+                self.ergebnis = "nichts"
+                labor.notiz("Keine Aussage möglich", "Im Gefäß ist ein selbst angelegtes Gas. Ob es brennt oder die Flamme erstickt, ist nicht hinterlegt.", g, "hinweis")
+            elif (1 - min(1.0, sum(kopf.values()))) * 0.21 + o2 < 0.15:
+                self.ergebnis = "aus"
+                labor.notiz("Span erlischt", f"{GASE[max((k for k in kopf if k != 'O2'), key=kopf.get)][0]} verdrängt die Luft, die Flamme bekommt zu wenig Sauerstoff.", g, "reaktion")
+                labor.partikel.neu("rauch", p, (0, 8, 0), 0.4, 2.5, (0.7, 0.7, 0.7), 0.4)
+            elif o2 > 0.2 and self.brennend:
+                self.ergebnis = "hell"
+                labor.notiz("Span brennt viel heller", "Im Gefäß ist viel Sauerstoff, darin verbrennt das Holz schneller und heller.", g, "reaktion")
             elif o2 > 0.12 and not self.brennend:
                 self.ergebnis = "hell"
                 labor.notiz("Glimmspanprobe positiv", "Der glimmende Span flammt hell auf: Sauerstoff nachgewiesen.", g, "reaktion")
             else:
                 self.ergebnis = "nichts"
-                if self.brennend and g.inhalt is not None and any(g.inhalt[k] > 1e-3 for k in ("EtOH", "Glyc", "Oel")):
+                if self.brennend and g.inhalt is not None and any(g.inhalt[k] > 1e-3 for k in reaktionen.BRENNSTOFF):
                     labor.notiz("Entzündet sich nicht", "Die Flüssigkeit gibt zu wenig brennbaren Dampf ab: Sie ist zu kalt oder zu stark mit Wasser verdünnt.", g)
                 else:
                     labor.notiz("Gasprobe ohne Befund", "Der Span " + ("brennt" if self.brennend else "glimmt") + " unverändert weiter, im Gefäß ist im Wesentlichen Luft.", g)
@@ -2232,6 +2292,12 @@ class Wegfliegen(Ablauf):
 def zugabe(labor, ziel, schluessel, menge, konz=None):
     """Chemikalie mit passender Animation zugeben."""
     c = CHEMIKALIEN[schluessel]
+    if c.art == "gas":
+        labor.notiz(f"{c.name.replace(' (Gas)', '')} eingeleitet", f"{_zahl(menge)} ml", ziel, "zugabe")
+        a = Einleiten(ziel, schluessel, menge)
+        a.warten_auf = [b for b in labor.ablaeufe if ziel in b.beteiligt]
+        labor.ablaeufe.append(a)
+        return a
     if ziel.typ.key == "magnesia":
         p = chemikalie_portion(schluessel, 1.0 if c.art == "fest" else 2.0, konz)
         ionen = {}

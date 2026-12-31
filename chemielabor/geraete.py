@@ -415,6 +415,8 @@ def baue():
     haufen = nz.drehkoerper([(0.0, -0.45), (0.95, -0.12), (0.72, 0.16), (0.38, 0.40), (0, 0.50)], 28, 60).bewegt(nz.skaliere(1.42, 1, 0.95))
     dazu(Typ("loeffel", "Löffel", "", [Teil(blatt, "stahl"), Teil(nz.rohr(nz.kurve([(-1.5, 0.02, 0), (-3.5, 0.5, 0), (-8, 1.1, 0), (-14, 1.4, 0)], 24), 0.22, 12), "stahl"),
                                        Teil(haufen, "fuellung", "fuellung")], [], None, steht=False))
+    lanze = nz.drehkoerper([(0.07, 0), (0.15, 0.02), (0.20, 0.6), (0.20, 24.0), (0.13, 24.0), (0.13, 0.6), (0.07, 0)], 20)
+    dazu(Typ("lanze", "Gasrohr", "", [Teil(lanze, "glas"), Teil(nz.rohr(nz.kurve([(0, 22.6, 0), (0, 25.5, 0), (-2.2, 29.0, -1.0), (-8.0, 31.5, -4.0), (-18.0, 33.0, -10.0)], 36), 0.34, 14), "rotgummi")], [], None, steht=False))
     span = nz.quader(0.34, 13.0, 0.22, 0.05).bewegt(verschiebe(0, 6.5, 0))
     dazu(Typ("span", "Holzspan", "", [Teil(span, "holz"), Teil(nz.quader(0.36, 1.1, 0.24, 0.08).bewegt(verschiebe(0, 0.5, 0)), "graphit")], [], None, steht=False))
     return t

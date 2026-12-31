@@ -108,12 +108,12 @@ void main(){
 
 # ---------------------------------------------------------------------- Glas
 GLAS_V = KOPF + """
-in vec3 in_pos; in vec3 in_norm; uniform mat4 uM,uVP; out vec3 wPos,wN,lPos; out float vAussen;
-void main(){ vec4 p=uM*vec4(in_pos,1.); wPos=p.xyz; wN=mat3(uM)*in_norm; lPos=in_pos; vAussen=dot(in_norm.xz,in_pos.xz); gl_Position=uVP*p; }"""
+in vec3 in_pos; in vec3 in_norm; uniform mat4 uM,uVP; uniform vec4 uNassbis; out vec3 wPos,wN,lPos; out float vAussen,vInnen;
+void main(){ vec4 p=uM*vec4(in_pos,1.); wPos=p.xyz; wN=mat3(uM)*in_norm; lPos=in_pos; vAussen=dot(in_norm.xz,in_pos.xz); vInnen=dot(in_norm,uNassbis.xyz*uNassbis.w-in_pos); gl_Position=uVP*p; }"""
 GLAS_F = KOPF + GEMEINSAM + """
-in vec3 wPos,wN,lPos; in float vAussen; out vec4 aus;
+in vec3 wPos,wN,lPos; in float vAussen,vInnen; out vec4 aus;
 uniform vec4 uTon;            // Farbe der Durchsicht, Deckung
-uniform float uNebel,uNass,uSpiegel,uMilch,uSicht,uGlut; uniform vec4 uEbene;
+uniform float uNebel,uNass,uSpiegel,uMilch,uSicht,uGlut; uniform vec4 uEbene; uniform vec4 uNassbis; // Flüssigkeitsspiegel
 void main(){
   vec3 n=normalize(wN), v=normalize(uAuge-wPos); float vz=1.; if(dot(n,v)<0.){ n=-n; vz=-1.; }
   float nass=0.;
@@ -137,7 +137,9 @@ void main(){
   if(uSpiegel>.01){ float u=dot(lPos,uEbene.xyz)-uEbene.w; float m=uSpiegel*smoothstep(.15,-.25,u); if(vAussen<0.){ aus=vec4(c,a)*uSicht*(1.-m); return; } m*=.80+.25*fbm(lPos*2.);
     vec3 q=normalize(vec3(r.x,r.y*.3+.42+.10*fbm(lPos*1.5),r.z)); vec3 s=min(pow(umgebung(q,.06),vec3(1.7))*vec3(1.,.97,.93)*.75,vec3(1.1))+umgebung(r,.2)*.22; c=mix(c,s,m*.96); a=mix(a,1.,m*.97); }
   c+=vec3(1.,.22,.04)*uGlut;
-  aus=vec4(c,a)*uSicht; }"""
+  // Innenwand und Boden unter dem Flüssigkeitsspiegel: Glas an Wasser spiegelt kaum
+  float bedeckt=vInnen>0.?smoothstep(.08,-.08,dot(lPos,uNassbis.xyz)-uNassbis.w):0.;
+  aus=vec4(c,a)*uSicht*(1.-.94*bedeckt); }"""
 
 # ---------------------------------------------------------------------- Flüssigkeit: Strahl durch das Volumen
 FLUESSIG_V = KOPF + """
@@ -150,7 +152,7 @@ uniform sampler2D uSzene,uTiefe,uProfil; uniform sampler3D uFeld;
 uniform float uY0,uY1,uR,uFeldH;       // Innenraum, Höhe des Strömungsfelds
 uniform vec3 uOben; uniform vec4 uLagen; // Höhen entlang uOben: Bodensatz, Wasser, Öl, Schaum
 uniform float uWelle,uWirbel,uTrueb,uEmulsion,uLeucht,uSiede,uGasNebel,uSicht,uGlitzer;
-uniform vec3 uTruebF,uSatzF,uOel,uSchaumF,uGasF; uniform float uSkal,uSatzGlut;
+uniform float uSchwer; uniform vec3 uTruebF,uSatzF,uOel,uSchwerF,uSchaumF,uGasF; uniform float uSkal,uSatzGlut;
 
 float profil(float y){ return texture(uProfil,vec2(clamp((y-uY0)/(uY1-uY0),0.,1.),.5)).r; }
 float wellen(vec3 p, float r){
@@ -159,12 +161,13 @@ float wellen(vec3 p, float r){
   float R=uR; w+=-uWirbel*R*.55*(exp(-r*r/(R*R*.10))-.10)+uWirbel*R*.10*(r*r/(R*R)-.5);
   return w; }
 float satz(vec3 p){ return uLagen.x+(uLagen.x>uY0*uOben.y+.02?(fbm(vec3(p.xz*1.7,3.))-.45)*.35:0.); }
-// 0 Gas, 1 Wasser, 2 Öl, 3 Bodensatz, 4 Schaum
+// 0 Gas, 1 Wasser, 2 Öl, 3 Bodensatz, 4 Schaum, 5 schwere Flüssigkeit unter dem Wasser
 int phase(vec3 p, out float R){
   R=profil(p.y); float r=length(p.xz); if(r>R||p.y<uY0||p.y>uY1) return -1;
   float h=dot(p,uOben); if(h<satz(p)) return 3;
   float men=.10*exp(-(R-r)/.11);
   float w=wellen(p,r)+men;
+  if(h<uSchwer+(uLagen.z>uSchwer+.01?w*.3:w)) return 5;
   if(h<uLagen.y+(uLagen.z>uLagen.y+.01?w*.3:w)) return 1;
   if(h<uLagen.z+w) return 2;
   if(h<uLagen.w+(uLagen.w>uLagen.z+.02?.12*sin(p.x*3.)*sin(p.z*2.7+1.):-1.)) return 4;
@@ -197,12 +200,12 @@ void main(){
     if(ph!=alt&&ph!=-1&&alt!=-1){                          // Grenzfläche genau suchen
       float x=tv,y=t; for(int k=0;k<7;k++){ float m=.5*(x+y); if(phase(ro+rd*m,R)==alt) x=m; else y=m; } tg=y; }
     float s=tg-tv; vec3 pm=ro+rd*(tv+s*.5);
-    if(alt==1||alt==2){
+    if(alt==1||alt==2||alt==5){
       weg+=s; vec3 ab; float st=0.;
       if(alt==1){ vec4 f=texture(uFeld,vec3(pm.x/uR*.5+.5,pm.z/uR*.5+.5,(pm.y-uY0)/uFeldH)); ab=f.rgb*2.; st=f.a*uTrueb;
         vec3 lf=exp(-ab*1.1); col+=T*lf*(1.-exp(-(ab.r+ab.g+ab.b)*.33*s))*vec3(.105,.11,.115)*uHell;
         if(uLeucht>.001) col+=T*vec3(.035,.20,1.)*uLeucht*s*(.55+.9*fbm(pm*1.3+vec3(0,-uZeit*.5,uZeit*.2)))*.42; }
-      else ab=uOel;
+      else ab=alt==2?uOel:uSchwerF;
       if(uEmulsion>.01){ st+=uEmulsion*2.2; }
       vec3 tr=exp(-(ab+st)*s); float ss=1.-exp(-st*s); float tief=exp(-max(uLagen.z-dot(pm,uOben),0.)*.05);
       vec3 sf=alt==1&&uEmulsion<.01?uTruebF:mix(uTruebF,vec3(.93,.88,.66),clamp(uEmulsion,0.,1.));
@@ -217,7 +220,7 @@ void main(){
       if((alt==0)||(neu==0)){ float c1=abs(dot(rd,n)); float F; if(alt==0) F=.02+.98*pow(1.-c1,5.); else { float s2=1.-1.77*(1.-c1*c1); F=s2<=0.?1.:.02+.98*pow(1.-sqrt(s2),5.); }
         vec3 rr=normalize(mat3(uM)*reflect(rd,alt==0?n:-n)); vec3 sp=alt==0?umgebung(rr,.03):umgebung(rr,.25)*exp(-texture(uFeld,vec3(g.x/uR*.5+.5,g.z/uR*.5+.5,.95)).rgb*2.)*.55;
         F=min(F,.85); col+=T*F*sp; T*=1.-F; etwas=true; }
-      else if((alt==1&&neu==2)||(alt==2&&neu==1)){ col+=T*.05*vec3(.8,.75,.5)*uHell; T*=.94; }
+      else if(alt!=neu){ col+=T*.05*vec3(.8,.75,.5)*uHell; T*=.94; }
     }
     alt=ph; tv=t; if(max(T.r,max(T.g,T.b))<.004||t>=t1) break; }
   if(!etwas) discard;

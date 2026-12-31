@@ -1,4 +1,4 @@
-# Chemie-Labor-MK1 · v1.2.0
+# Chemie-Labor-MK1 · v1.3.0
 
 Virtuelles Chemielabor in 3D als lokales Programm für Windows (eine einzelne exe) und Mac mit Apple-Chip, keine Web-App.
 Aus Glasgeräten einen Aufbau zusammenstecken, Chemikalien zugeben und zusehen, was passiert: Flüssigkeiten ziehen Schlieren,
@@ -15,6 +15,10 @@ Daten übertragen.
 
 ![Neun der Versuche](docs/versuche.png)
 
+**Stoffe über ihre Formel hinzufügen:**
+
+![Formelfeld, Gas einleiten und Chloroform unter Wasser](docs/formel.png)
+
 **Freie Reaktionen außerhalb der Versuche:**
 
 ![Neun freie Reaktionen](docs/reaktionen.png)
@@ -29,7 +33,8 @@ Daten übertragen.
 | Versuch starten | Links unter **Versuche** einen Aufbau wählen, dann **Nächster Schritt** oder **Automatisch** |
 | Gerät auf den Tisch | Unter **Geräte** ziehen oder anklicken |
 | Teile verbinden | Gerät an ein anderes ziehen, passende Anschlüsse leuchten auf und rasten ein |
-| Chemikalie zugeben | Unter **Chemikalien** auf ein Gefäß ziehen, Menge und Konzentration wählen |
+| Chemikalie zugeben | Unter **Chemikalien** auf ein Gefäß oder eine freie Stelle ziehen, Menge und Konzentration wählen |
+| Stoff über die Formel | **+ Formel** oder Strg+F, Formel eingeben (zum Beispiel `H2O`), Eingabetaste |
 | Umfüllen | Gefäß auf ein anderes ziehen oder **Umfüllen …** |
 | Anzünden und löschen | Gefäß anklicken: **Brennender Span** zündet, **Flamme abdecken** erstickt das Feuer |
 | Aufräumen | **Aufwischen** entfernt Pfützen und Scherben, **Rückgängig** holt ein zersprungenes Glas zurück |
@@ -73,7 +78,35 @@ Programm den Tisch.
 | Silberspiegel | Traubenzucker reduziert Silber-Ionen, das Reagenzglas wird zum Spiegel. |
 | Magnesium verbrennen | Gleißend weißes Licht und weißes Magnesiumoxid. |
 
-## 35 Geräte und 120 Chemikalien
+## Stoffe über die Formel
+
+Formel ins Feld eingeben, Eingabetaste, Menge wählen. Ist noch kein Gefäß da, stellt das Programm eins hin. Es vergleicht die
+Zusammensetzung und zeigt alle passenden Stoffe mit Molmasse.
+
+| Eingabe | Beispiele |
+|---|---|
+| Einfache Formel, auch klein geschrieben | `H2O`, `NaCl`, `nacl`, `C6H12O6` |
+| Klammern und Kristallwasser | `Ca(OH)2`, `K4[Fe(CN)6]`, `CuSO4*5H2O` |
+| Strukturformel | `CH3COOH`, `C2H5OH`, `CH3-CH2-OH` |
+| Zustand angeben | `HCl(g)`, `NaCl(aq)`, `H2O(s)` |
+| Name statt Formel | `Aceton`, `Silberchlorid` |
+
+Erkannt werden:
+
+- alle Stoffe im Regal und alle Niederschläge und Produkte, die das Programm kennt
+- **Salze, Säuren und Laugen aus bekannten Ionen**, zum Beispiel `Co(NO3)2`, `(NH4)2SO4` oder `KH2PO4`. Sie lösen sich, fällen aus
+  und reagieren wie ihre Ionen. Wo kein Wert hinterlegt ist, ist die Löslichkeit geschätzt, das steht dann dabei
+- **weitere Flüssigkeiten:** Methanol, Isopropanol, Aceton, Ethylenglykol, Diethylether, Hexan, Cyclohexan, Octan, Toluol, Benzol,
+  Essigsäureethylester, Dichlormethan, Chloroform, Tetrachlormethan. Die drei letzten sinken unter das Wasser
+- **Gase:** O₂, H₂, N₂, CO₂, CO, Cl₂, HCl, NH₃, SO₂, H₂S, NO, NO₂, C₂H₂, CH₄, C₂H₄, C₂H₆, C₃H₈, C₄H₁₀, He, Ne, Ar. Sie strömen durch ein Glasrohr
+  ins Gefäß oder in den Kolbenprober
+- **weitere Feststoffe**, darunter Rohrzucker, Harnstoff, Vitamin C, Benzoesäure, Naphthalin, Quarzsand, Phosphor(V)-oxid, Gold und Platin
+
+**Eigener Stoff:** Ist die Formel gültig, der Stoff aber nicht hinterlegt, legt **Eigenen Stoff anlegen …** ihn mit Name, Zustand, Farbe,
+Dichte und Löslichkeit an. Er lässt sich einfüllen, mischen und umfüllen, nimmt aber an keiner Reaktion teil, und das Programm zeigt für ihn
+keine Gefahren an. Eigene Stoffe werden mit dem Aufbau gespeichert.
+
+## 35 Geräte und 120 Chemikalien im Regal
 
 - **Glasgeräte:** Becherglas 100 ml, Becherglas 250 ml, Becherglas 600 ml, Erlenmeyerkolben 100 ml, Erlenmeyerkolben 250 ml, Erlenmeyerkolben 500 ml, Rundkolben 250 ml, Rundkolben 500 ml, Dreihalskolben 500 ml, Reagenzglas, Messzylinder 100 ml, Messkolben 250 ml, Kristallisierschale, Abdampfschale, Porzellantiegel, Bürette 50 ml, Scheidetrichter 250 ml, Tropftrichter 100 ml, Trichter mit Filterpapier, Destillieraufsatz, Liebigkühler, Vorstoß, Stopfen mit Gasableitung, Gummistopfen, Kolbenprober 100 ml
 - **Aufbau:** Stativ mit Klemme, Reagenzglasständer, Dreifuß mit Keramiknetz
@@ -99,8 +132,9 @@ Nichtmetalle, Indikatoren & Farben.
 - **Bewegung:** 3D-Strömung in jedem Gefäß (Schlieren, Rührwirbel, Wärmeströmung), Gießen nach Neigung und Füllhöhe, Schwappen,
   Blasen, Absetzen, Schaum, Dampf, Kristallwachstum
 
-**Grenzen:** Alle Reaktionen der Chemie kann kein Programm abbilden. Gerechnet wird, was sich aus den Regeln oben für die 120
-Chemikalien ergibt. Passiert nichts, sagt das Laborjournal warum: weil keine Reaktion zu erwarten ist, weil erst Hitze oder eine
+**Grenzen:** Alle Reaktionen der Chemie kann kein Programm abbilden. Gerechnet wird, was sich aus den Regeln oben für die
+hinterlegten Stoffe ergibt. Eine Formel allein sagt nicht, wie ein Stoff reagiert: Für die zusätzlichen organischen Stoffe rechnet das
+Programm nur Mischen, Sieden, Brennen und das Ausschütteln von Iod und Brom. Passiert nichts, sagt das Laborjournal warum: weil keine Reaktion zu erwarten ist, weil erst Hitze oder eine
 Zündung nötig ist oder weil die Mischung gesperrt ist. Sprengstoffe, Kampfstoffe und Drogen sind nicht enthalten.
 Jedes Gefäß ist chemisch gut durchmischt gerechnet, die Schlieren sind eine Darstellung darüber. Geschwindigkeiten sind
 auf gute Sichtbarkeit eingestellt.
@@ -120,9 +154,10 @@ allgemein gehalten und nennen keine Produkte, Mengen oder Bedingungen.
 | **Konzentrierte oder oxidierende Säure mit organischem Stoff** | Solche Säuren greifen organische Stoffe an und werden dabei sehr heiß. Die Reaktion kann sich selbst beschleunigen und gefährliche Stoffe bilden, deshalb ist sie gesperrt. | Brand- und Explosionsgefahr, schwere Verätzungen, giftige Gase. Nie mischen, auch nicht im Abfallbehälter. |
 | **Konzentrierte Schwefelsäure mit Oxidationsmittel** | Die Säure macht aus dem Oxidationsmittel sehr aggressive und teils instabile Stoffe. Der Verlauf lässt sich nicht verlässlich vorhersagen, deshalb ist die Reaktion gesperrt. | Explosionsgefahr, schwere Verätzungen, giftige Dämpfe. Nie mischen und nie zusammen lagern. |
 | **Wasserstoffperoxid mit organischem Stoff** | Oft passiert zuerst nichts, dann kann die Reaktion plötzlich heftig werden. Außerdem können instabile Stoffe entstehen. Deshalb ist sie gesperrt. | Explosionsgefahr und Verätzungen. Nie mischen, nie erhitzen und nie in geschlossenen Gefäßen aufbewahren. |
-| **Alkalimetall mit Schwefel oder Iod** | Lithium, Natrium, Kalium und Calcium können mit diesen Stoffen schlagartig und sehr heiß reagieren. Das Programm stellt diese Reaktion deshalb nicht nach. | Brand- und Verpuffungsgefahr. Nie zusammenbringen, verreiben oder erhitzen. Metallbrände nie mit Wasser löschen. |
+| **Alkalimetall mit Schwefel, Iod oder Chlorkohlenwasserstoff** | Lithium, Natrium, Kalium und Calcium können mit diesen Stoffen schlagartig und sehr heiß reagieren. Das Programm stellt diese Reaktion deshalb nicht nach. | Brand- und Verpuffungsgefahr. Nie zusammenbringen, verreiben oder erhitzen. Metallbrände nie mit Wasser löschen. |
 | **Oxidationsmittel mit brennbarem Stoff** | Der eine Stoff liefert den Sauerstoff, mit dem der andere verbrennt. So ein Gemisch braucht keine Luft, lässt sich nicht ersticken und kann sehr heftig reagieren. Deshalb ist die Reaktion gesperrt. | Brand- und Explosionsgefahr. Wärme, Funken oder Reibung können genügen. Nie mischen, nie verreiben und getrennt lagern. |
 | **Oxidierende Lösung mit organischem Stoff** | Was entsteht und wie schnell, hängt stark von Konzentration, Temperatur und Säuregehalt ab. Das Programm kann den Verlauf nicht verlässlich berechnen, deshalb ist die Reaktion gesperrt. | Das Gemisch kann sich erhitzen, spritzen oder reizende Gase abgeben. Nicht erwärmen, nicht verschließen, Reste nicht eintrocknen lassen. |
+| **Acetylen mit Silber- oder Kupfersalz** | Aus Acetylen und manchen Metallsalzen können sehr empfindliche Stoffe entstehen, die schon bei leichter Berührung heftig zerfallen. Deshalb ist die Reaktion gesperrt. | Explosionsgefahr. Acetylen nie mit Silber, Kupfer oder deren Salzen zusammenbringen, auch nicht in Leitungen und Armaturen. |
 
 Fehlt eine Mischung in dieser Tabelle, heißt das nicht, dass sie in echt ungefährlich ist.
 
@@ -154,6 +189,8 @@ Chemie-Labor-MK1.py       Startdatei
 Chemie-Labor-MK1.spec     Bauplan für exe und Mac-App
 chemielabor/              Programm
   stoffe.py                 Stoffdaten und Chemikalienregal
+  weitere.py                zusätzliche Lösungsmittel, Gase und Feststoffe
+  formel.py, formelfeld.py  Formeln lesen, Stoffe finden, eigene Stoffe
   chemie.py                 Gleichgewichte, Reaktionen der Versuche, Wärme
   reaktionen.py             allgemeine Regeln für beliebige Mischungen, Feuer und Gase
   stroemung.py              3D-Strömung im Gefäß

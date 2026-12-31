@@ -130,7 +130,7 @@ h, b, e, st, sch = l.geraete
 h.x, h.z, e.x, e.z, st.x, st.z = -10, 0, 9, 7, 7, -8
 st.werte["hoehe"] = 34.0
 l.verbinden(b, h, 0)
-from chemielabor.stoffe import chemikalie_portion  # noqa: E402
+from chemielabor.stoffe import CHEMIKALIEN, chemikalie_portion  # noqa: E402
 b.inhalt.zugeben(chemikalie_portion("cuso4l", 140, 0.5))
 e.inhalt.zugeben(chemikalie_portion("wasser", 90))
 e.inhalt.zugeben(chemikalie_portion("fecl3l", 12, 0.1))
@@ -161,6 +161,37 @@ s.waehle(l.geraete[0])
 s.flug(((-2, 8, 0), 84, 0.0, 0.24))
 warte(1.5)
 foto("gesperrt.png")
+# 3c. Stoffe über die Formel
+from chemielabor.formel import suche  # noqa: E402
+from chemielabor.labor import Schuetteln, zugabe  # noqa: E402
+f.neu()
+l = s.labor
+a, b, c = l.neu("becher250", -17, 2), l.neu("erlen250", 0, 0), l.neu("becher250", 17, 2)
+l.lagen()
+for g, formel, menge, *q in ((a, "I2", 0.3), (a, "KI", 3), (a, "H2O", 80), (a, "CHCl3", 70), (b, "Ca(OH)2", 130), (c, "H2O", 120)):
+    k = suche(formel).treffer
+    zugabe(l, g, next((x for x in k if CHEMIKALIEN[x].art == "loesung"), k[0]) if formel == "Ca(OH)2" else k[0], menge)
+vor(30)
+l.ablaeufe.append(Schuetteln(a))
+vor(16)
+zugabe(l, b, suche("CO2").treffer[0], 400)
+vor(4.3)
+f.such.setText("Ni(NO3)2*6H2O")
+f.stapel.setCurrentIndex(2)
+f.reiter.button(2).setChecked(True)
+s.waehle(c)
+s.flug(((3, 10, 0), 92, 0.0, 0.17))
+f.b_pause.setChecked(True)
+f.pause_um()
+warte(1.5)
+f.stoff_geklickt(suche("Ni(NO3)2*6H2O").treffer[0])
+foto("formel.png")
+f.popup.schliessen()
+f.b_pause.setChecked(False)
+f.pause_um()
+f.such.clear()
+if "--nur-formel" in sys.argv:
+    os._exit(0)
 # 4. Übersicht der Versuche
 tafel = [("garten", 5, 18, None, 1), ("elefant", 2, 5.5, None, 1), ("luminol", 2, 5, None, 0.04), ("silberbaum", 2, 22, None, 1), ("flammen", 6, 1.5, ((1, 14, 0), 40, 0.0, 0.08), 0.45),
          ("goldregen", 2, 7, ((10, 6.5, 1), 26, 0.05, 0.14), 1), ("elektrolyse", 1, 9, None, 1), ("waermekissen", 2, 9, ((0, 10, -2), 26, 0, 0.2), 1), ("rotkohl", 2, 3, None, 1)]

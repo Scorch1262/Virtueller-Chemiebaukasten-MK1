@@ -1,6 +1,8 @@
 """Prüft Chemie, Geometrie, Laborwelt und alle geführten Versuche. Aufruf: python -m unittest discover -s tests -v"""
+import json
 import math
 import os
+import random
 import re
 import sys
 import unittest
@@ -12,9 +14,12 @@ from chemielabor import netz as nz  # noqa: E402
 from chemielabor.chemie import Inhalt, siedepunkt  # noqa: E402
 from chemielabor.geraete import TYPEN  # noqa: E402
 from chemielabor import reaktionen as rk  # noqa: E402
-from chemielabor.labor import Gasprobe, Labor, umfuellen, zugabe  # noqa: E402
+from chemielabor import formel as fo  # noqa: E402
+from chemielabor.labor import Gasprobe, Labor, Schuetteln, umfuellen, zugabe  # noqa: E402
 from chemielabor.stoffe import CHEMIKALIEN, FEST, GRUPPEN, TEILCHEN, chemikalie_portion  # noqa: E402
 from chemielabor.versuche import VERSUCHE, Spieler  # noqa: E402
+
+REGAL = dict(CHEMIKALIEN)                  # Stoffe im Regal, ohne die später über Formeln angelegten
 
 
 def misch(*z, t=22.0):
@@ -55,7 +60,7 @@ class Stoffe(unittest.TestCase):
                 self.assertEqual(q, 0, k)
 
     def test_regal_vollstaendig(self):
-        for k, c in CHEMIKALIEN.items():
+        for k, c in REGAL.items():
             self.assertIn(c.gruppe, GRUPPEN)
             self.assertTrue(chemikalie_portion(k, c.menge), k)
             self.assertLessEqual(c.menge, c.maximum)
@@ -244,7 +249,7 @@ class FreieReaktionen(unittest.TestCase):
 
     def test_paare_quer_durchs_regal(self):
         """Jede siebte Zweiermischung: rechnet stabil, und zu jeder gibt es eine Aussage."""
-        keys = list(CHEMIKALIEN)
+        keys = list(REGAL)
         paare = [(a, b) for i, a in enumerate(keys) for b in keys[i + 1:]][::7]
         reagiert = 0
         for a, b in paare:
@@ -311,7 +316,8 @@ class FreieReaktionen(unittest.TestCase):
     GESPERRT = {
         "saeure_organisch": [("h2so4k", "ethanol"), ("hno3", "glycerin")], "saeure_oxid": [("h2so4k", "kmno4"), ("h2so4k", "kno3")], "cyan": [("h2so4k", "kfecn4"), ("naclo", "kscn")],
         "ammoniak": [("nh3", "iod"), ("nh3", "bromw")], "peroxid": [("h2o2", "ethanol"), ("h2o2", "citro")], "alkali": [("natrium", "schwefel"), ("kalium", "iods")],
-        "brandgemisch": [("kno3", "schwefel"), ("kmno4", "zucker"), ("cuno3", "mgp"), ("nano2", "kohle")], "oxidloesung": [("naclo", "ethanol"), ("bromw", "glycerin")]}
+        "brandgemisch": [("kno3", "schwefel"), ("kmno4", "zucker"), ("cuno3", "mgp"), ("nano2", "kohle")], "oxidloesung": [("naclo", "ethanol"), ("bromw", "glycerin")],
+        "acetylen": [("cuso4l", "carbid"), ("tollens", "carbid")]}
 
     def test_jede_sperre_hat_begruendung_und_warnhinweis(self):
         self.assertEqual(set(self.GESPERRT), set(rk.SPERREN))
@@ -345,6 +351,206 @@ class FreieReaktionen(unittest.TestCase):
         lauf(i, 10, 1 / 15, 300)
         self.assertEqual(i.n, vorher)
         self.assertFalse(i.brand)
+
+
+def erster(formel, art=None):
+    """Schlüssel des ersten Treffers zu einer Formel, auf Wunsch mit bestimmtem Zustand."""
+    return next(k for k in fo.suche(formel).treffer if art in (None, CHEMIKALIEN[k].art))
+
+
+class Formeln(unittest.TestCase):
+    def test_lesen(self):
+        for text, atome, schoen in (("H2O", {"H": 2, "O": 1}, "H₂O"), ("Ca(OH)2", {"Ca": 1, "O": 2, "H": 2}, "Ca(OH)₂"), ("K4[Fe(CN)6]", {"K": 4, "Fe": 1, "C": 6, "N": 6}, "K₄[Fe(CN)₆]"),
+                                    ("CuSO4*5H2O", {"Cu": 1, "S": 1, "O": 9, "H": 10}, "CuSO₄·5H₂O"), ("CuSO₄·5H₂O", {"Cu": 1, "S": 1, "O": 9, "H": 10}, "CuSO₄·5H₂O"),
+                                    ("CH3-CH2-OH", {"C": 2, "H": 6, "O": 1}, "CH₃CH₂OH"), ("Al2(SO4)3", {"Al": 2, "S": 3, "O": 12}, "Al₂(SO₄)₃"), ("2 H2O", {"H": 2, "O": 1}, "H₂O")):
+            f = fo.lies(text)
+            self.assertEqual((f.atome, f.schoen), (atome, schoen), text)
+        self.assertAlmostEqual(fo.lies("H2O").masse, 18.02, delta=0.01)
+        self.assertAlmostEqual(fo.lies("CuSO4*5H2O").masse, 249.7, delta=0.1)
+        self.assertEqual(len(fo.ELEMENTE), 118)
+
+    def test_fehler_sind_verstaendlich(self):
+        for text, wort in (("Xy2", "Xy"), ("Ca(OH", "schließende"), ("CaOH)2", "öffnende"), ("Cu2+", "Ionen"), ("SO4^2-", "Ionen"), ("Na()", "Klammer"), ("H2O$", "$"), ("H0", "0"), ("", "Formel"), ("H2O*", "Punkt")):
+            with self.assertRaises(fo.FormelFehler, msg=text) as e:
+                fo.lies(text)
+            self.assertIn(wort, str(e.exception), text)
+
+    def test_beliebige_eingaben_stuerzen_nicht_ab(self):
+        z = random.Random(3)
+        for _ in range(6000):
+            text = "".join(z.choice("HCNOSPKBIclaebr()[]·*.0123456789₂+-= ²⁺NaFeCuuoäß/") for _ in range(z.randint(0, 14)))
+            e = fo.suche(text)
+            self.assertTrue(all(k in CHEMIKALIEN and ":" not in k for k in e.treffer), text)
+            self.assertTrue(e.treffer or e.meldung or not text.strip(), text)
+
+    def test_uebliche_formeln_werden_erkannt(self):
+        for text, name, art in (("H2O", "Wasser (destilliert)", "fluessig"), ("NaCl", "Kochsalz", "fest"), ("HCl", "Salzsäure", "loesung"), ("NaOH", "Natriumhydroxid-Plätzchen", "fest"), ("C2H5OH", "Ethanol", "fluessig"),
+                                ("C2H6O", "Ethanol", "fluessig"), ("CO2", "Kohlenstoffdioxid (Gas)", "gas"), ("O2", "Sauerstoff (Gas)", "gas"), ("AgCl", "Silberchlorid", "fest"), ("CHCl3", "Chloroform", "fluessig"),
+                                ("Co(NO3)2", "Cobalt(II)-nitrat", "fest"), ("Fe2(SO4)3", "Eisen(III)-sulfat", "fest"), ("(NH4)2SO4", "Ammoniumsulfat", "fest"), ("KH2PO4", "Kaliumdihydrogenphosphat", "fest"),
+                                ("Ni(NO3)2*6H2O", "Nickel(II)-nitrat-Hexahydrat", "fest"), ("HBr", "Bromwasserstoffsäure", "loesung"), ("NaClO", "Chlorreiniger", None), ("Au", "Gold", "fest"), ("CH4", "Methan (Gas)", "gas")):
+            k = fo.suche(text).treffer[0]
+            if text != "NaClO":
+                self.assertEqual((CHEMIKALIEN[k].name, CHEMIKALIEN[k].art), (name, art), text)
+            else:
+                self.assertIn("ClO", CHEMIKALIEN[k].teile)
+        self.assertEqual(CHEMIKALIEN[fo.suche("HCl(g)").treffer[0]].art, "gas")
+
+    def test_kleinschreibung_und_namen(self):
+        for a, b in (("h2o", "H2O"), ("nacl", "NaCl"), ("naoh", "NaOH"), ("cuso4", "CuSO4"), ("kmno4", "KMnO4"), ("ca(oh)2", "Ca(OH)2")):
+            self.assertEqual(fo.suche(a).treffer[0], fo.suche(b).treffer[0], a)
+        self.assertEqual(CHEMIKALIEN[fo.suche("aceton").treffer[0]].formel, "CH₃COCH₃")
+        self.assertEqual(CHEMIKALIEN[fo.suche("Speiseöl").treffer[0]].name, "Speiseöl")
+        self.assertTrue(fo.suche("hallo").fehler)
+
+    def test_jede_formel_im_regal_findet_ihren_stoff(self):
+        for k, c in REGAL.items():
+            if fo._atome(c.formel) is not None and not c.formel.endswith(("⁺", "⁻")):
+                self.assertIn(k, fo.suche(c.formel).treffer, c.name)
+
+    def test_unbekanntes_wird_nicht_erraten(self):
+        for text in ("NaCl2", "KClO4", "Al2(CO3)3", "XeF2"):
+            e = fo.suche(text)
+            self.assertEqual((e.treffer, e.fehler), ([], False), text)
+            self.assertIn("nicht hinterlegt", e.meldung)
+        self.assertIn("Iod", fo.suche("FeI3").meldung)
+
+    def test_salze_aus_ionen_sind_neutral_und_haben_die_richtige_masse(self):
+        wert = {"Na": (1,), "K": (1,), "Li": (1,), "NH4": (1,), "Ag": (1,), "Al": (3,), "Fe": (2, 3), "Sn": (2, 4), "Cr": (3,)}
+        anionen = {"Cl": 1, "Br": 1, "I": 1, "NO3": 1, "SO4": 2, "CO3": 2, "PO4": 3, "OH": 1, "CH3COO": 1, "S": 2, "HCO3": 1, "H2PO4": 1, "MnO4": 1, "CrO4": 2}
+        zahl = 0
+        for kat in "Na K Li NH4 Mg Ca Sr Ba Al Zn Cu Co Ni Ag Pb Fe Sn Mn Cr".split():
+            for q in wert.get(kat, (2,)):
+                for an, p in anionen.items():
+                    g = math.gcd(q, p)
+                    x, y = p // g, q // g
+                    text = (f"({kat}){x}" if x > 1 and kat == "NH4" else kat + (str(x) if x > 1 else "")) + (f"({an}){y}" if y > 1 else an)
+                    for k in fo.suche(text).treffer:
+                        f = FEST.get(next(iter(CHEMIKALIEN[k].teile)))
+                        if CHEMIKALIEN[k].art != "fest" or not f.ionen:
+                            continue
+                        zahl += 1
+                        self.assertEqual(sum(TEILCHEN[i].ladung * m for i, m in f.ionen.items()), f.oh, text)
+                        m = sum(TEILCHEN[i].M * m for i, m in f.ionen.items()) + f.wasser * 18.016 + (17.008 * f.oh if f.oh > 0 else -1.008 * f.oh)
+                        self.assertAlmostEqual(m, f.M, delta=0.4 + 0.003 * f.M, msg=text)
+        self.assertGreater(zahl, 180)
+
+    def test_salz_aus_formel_reagiert_wie_seine_ionen(self):
+        i = misch((erster("BaBr2", "fest"), 2), ("wasser", 100))
+        lauf(i, 60, 1 / 10)
+        i.zugeben(chemikalie_portion(erster("(NH4)2SO4", "loesung"), 50))
+        lauf(i, 20, 1 / 10)
+        self.assertGreater(i["BaSO4"], 1e-3)
+
+    def test_schwere_und_leichte_schicht(self):
+        i = misch((erster("CHCl3"), 40), ("wasser", 50), (erster("C6H14"), 30))
+        self.assertAlmostEqual(i.volumen(), 120, delta=1)
+        self.assertAlmostEqual(i.v_schwer(), 40, delta=0.2)
+        unten = i.entnehmen(40, "unten")
+        self.assertAlmostEqual(unten.v_schwer(), 40, delta=0.2)
+        self.assertLess(unten.v_wasser(), 0.2)
+        self.assertAlmostEqual(i.entnehmen(30, "oben").v_oel(), 30, delta=0.2)
+
+    def test_loesungsmittel_sieden_und_verschwinden(self):
+        for text, tb in (("CH3COCH3", 56), ("C4H10O", 35), ("CHCl3", 61)):
+            i, hoch = misch((erster(text), 30)), 0
+            for _ in range(6000):
+                i.schritt(0.1)
+                i.heizen(60, 0.1)
+                i.dampf.clear()
+                if i.siedet > 0.1:
+                    hoch = max(hoch, i.t)
+                if i.volumen() < 0.5:
+                    break
+            self.assertAlmostEqual(hoch, tb, delta=2.5, msg=text)
+            self.assertLess(i.volumen(), 0.5, text)
+
+    def test_neue_stoffe_unterliegen_den_sperren(self):
+        for z, key in ((((erster("CH3COCH3"), 20), ("h2o2", 20)), "peroxid"), (((erster("C7H8"), 20), ("hno3", 20, 14.0)), "saeure_organisch"), (((erster("NH4NO3", "fest"), 10), (erster("C6H14"), 5)), "brandgemisch"),
+                       (((erster("CHCl3"), 20), ("natrium", 1)), "alkali"), (((erster("K4[Fe(CN)6]", "fest"), 5), ("h2so4k", 10)), "cyan")):
+            zu = rk.sperre(misch(*z))
+            self.assertIsNotNone(zu, z)
+            self.assertEqual(zu[0].key, key, z)
+
+    def test_eigener_stoff(self):
+        with self.assertRaises(fo.FormelFehler):
+            fo.eigener_stoff("Quatsch")
+        fest = fo.eigener_stoff("CsCl", "Salz X", "fest", (0.9, 0.2, 0.2), True, 3.9)
+        self.assertEqual(fest, fo.eigener_stoff("CsCl", "Salz X", "fest", (0.9, 0.2, 0.2), True, 3.9))
+        self.assertEqual(fo.suche("CsCl").treffer[0], fest)
+        i = misch((fest, 5), ("wasser", 100))
+        lauf(i, 60, 1 / 10)
+        self.assertGreater(i[fest + "q"], 0.02)
+        self.assertGreater(i.farbe()[1], i.farbe()[0])      # rot: Grün wird stärker verschluckt
+        self.assertEqual(rk.beurteile(i)[0], "Keine Reaktion hinterlegt")
+        self.assertIn("nicht, dass die Mischung in echt harmlos ist", rk.beurteile(i)[1])
+        organisch = fo.eigener_stoff("C9H20", "", "fluessig", (1, 1, 1), False, 0.72)
+        self.assertAlmostEqual(misch((organisch, 20), ("wasser", 50)).v_oel(), 20, delta=0.1)
+        self.assertEqual(rk.sperre(misch((organisch, 20), ("kmno4", 5)))[0].key, "brandgemisch")
+
+    def test_gase_einleiten(self):
+        def leite(*z):
+            l = Labor()
+            g = l.neu("erlen250")
+            for k, m in z:
+                zugabe(l, g, k, m)
+                l.pruefe(g, next(iter(CHEMIKALIEN[k].teile)) if CHEMIKALIEN[k].art == "gas" else None)
+                for _ in range(330):
+                    l.schritt(1 / 30)
+            return l, g
+        l, g = leite((erster("Ca(OH)2", "loesung"), 100), (erster("CO2"), 200))
+        self.assertGreater(g.inhalt["CaCO3"], 1e-4)
+        l, g = leite((erster("CH4"), 200))
+        self.assertGreater(g.bild.kopf["CH4"], 0.3)
+        self.assertTrue(any(j["titel"] == "Methan eingeleitet" for j in l.journal))
+        l, g = leite((erster("NH3", "gas"), 200), (erster("HCl", "gas"), 200))
+        self.assertGreater(g.inhalt["NH4Cl"], 1e-4)
+        self.assertTrue(any("Giftiges Gas" in j["titel"] for j in l.journal))
+        l, g = leite((erster("He"), 200))
+        l.ablaeufe.append(Gasprobe(g, True))
+        for _ in range(60):
+            l.schritt(1 / 30)
+        self.assertEqual(l.journal[-1]["titel"], "Span erlischt")
+        p = l.neu("kolbenprober", 20)
+        zugabe(l, p, erster("H2"), 60)
+        for _ in range(120):
+            l.schritt(1 / 30)
+        self.assertAlmostEqual(p.gas["H2"], 60, delta=0.1)
+
+    def test_iod_wandert_in_chloroform(self):
+        l = Labor()
+        g = l.neu("becher250")
+        for k, m in (("iods", 0.2), ("ki", 2), ("wasser", 60), (erster("CHCl3"), 40)):
+            zugabe(l, g, k, m)
+        for _ in range(900):
+            l.schritt(1 / 30)
+        l.ablaeufe.append(Schuetteln(g))
+        for _ in range(240):
+            l.schritt(1 / 30)
+        i = g.inhalt
+        self.assertGreater(i.schwerfarbe()[1], 5 * i.schwerfarbe()[0] / 3)
+        self.assertGreater(i._ausgeschuettelt()[1], 0.8)
+
+    def test_speichern_mit_formelstoffen(self):
+        """Eine Datei muss sich auch in einem frisch gestarteten Programm öffnen lassen."""
+        l = Labor()
+        a, b, c = (l.neu("becher250", x) for x in (-20, 0, 20))
+        eigen = fo.eigener_stoff("WC", "Hartmetall", "fest", (0.2, 0.2, 0.25), False, 15.6)
+        zugabe(l, a, erster("SrI2", "fest"), 4)
+        zugabe(l, b, eigen, 5)
+        zugabe(l, c, erster("CH2Cl2"), 30)
+        for _ in range(400):
+            l.schritt(1 / 30)
+        d = json.loads(json.dumps(l.als_dict()))
+        code = ("import sys, json; sys.path.insert(0, sys.argv[1]); from chemielabor.labor import Labor; from chemielabor.formel import EIGENE; l = Labor(); l.aus_dict(json.load(sys.stdin)); "
+                "print(json.dumps([l.als_dict()['geraete'], len(EIGENE)]))")
+        import subprocess
+        aus = subprocess.run([sys.executable, "-c", code, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8", check=True)
+        geraete, eigene = json.loads(aus.stdout)
+        self.assertEqual(geraete, d["geraete"])
+        self.assertGreaterEqual(eigene, 1)
+        # kaputte Angaben dürfen das Laden nicht verhindern
+        Labor().aus_dict({**d, "stoffe": [{"salz": "Quatsch"}, {"formel": 5}, {}, {"formel": "NaCl", "farbe": "rot"}, {"formel": "NaCl", "dichte": "x"}]})
+        Labor().aus_dict({**d, "stoffe": "kaputt"})
 
 
 class Geometrie(unittest.TestCase):
@@ -388,7 +594,7 @@ class Laborwelt(unittest.TestCase):
         self.assertAlmostEqual(a.inhalt["Cu"] + b.inhalt["Cu"], 0.06, delta=1e-6)
 
     def test_zugabe_aller_chemikalien(self):
-        for k, c in CHEMIKALIEN.items():
+        for k, c in REGAL.items():
             l = Labor()
             g = l.neu("becher600")
             m = min(c.menge, 60)

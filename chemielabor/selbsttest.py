@@ -77,6 +77,14 @@ def pruefen(schreibe):
     soll("Freie Reaktion: Eisen und Schwefel", i["FeS"] > 0.06)
     zu = reaktionen.sperre(frei([("kno3", 5), ("schwefel", 2)], 1))
     soll("Gesperrte Mischung mit Begründung und Warnhinweis", zu is not None and bool(zu[0].grund and zu[0].warnung))
+    # Stoffe über die Formel
+    from . import formel
+    from .stoffe import CHEMIKALIEN
+    wasser = formel.suche("H2O")
+    soll("Formel H2O", bool(wasser.treffer) and CHEMIKALIEN[wasser.treffer[0]].name.startswith("Wasser") and abs(wasser.formel.masse - 18.02) < 0.01, f"{wasser.formel.masse:.2f} g/mol")
+    salz = next(k for k in formel.suche("Co(NO3)2").treffer if CHEMIKALIEN[k].art == "fest")
+    soll("Formel Co(NO3)2 aus Ionen", frei([(salz, 2), ("wasser", 50)], 40)["Co"] > 0.005)
+    soll("Unbekannte Formel als eigener Stoff", not formel.suche("XeF4").treffer and formel.eigener_stoff("XeF4", "Probe") in CHEMIKALIEN)
     knall = Labor()
     g = knall.neu("becher250")
     zugabe(knall, g, "wasser", 120)
@@ -128,6 +136,13 @@ def pruefen(schreibe):
     f.versuch_bauen(VERSUCHE[3])
     f.zurueck()
     soll("Rückgängig", len(f.labor.geraete) == 5)
+    n = len(f.labor.geraete)
+    f.such.setText("KBr")
+    f.stoff_auf_tisch(f.formelkasten.erg.treffer[0], -30, 8)
+    soll("Formelfeld stellt ein Gefäß hin", len(f.labor.geraete) == n + 1 and f.popup is not None)
+    f.abbrechen()
+    f.zurueck()
+    f.such.clear()
     if f.sicht.zeichner is None:
         schreibe("[INFO] Kein OpenGL 3.3 auf diesem Rechner, 3D-Bild nicht geprüft")
     else:

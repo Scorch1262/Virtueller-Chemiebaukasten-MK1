@@ -13,13 +13,16 @@ KW = 1e-14
 GASVOL = 24465.0                          # ml je mol bei 25 °C
 RAUM = 22.0                               # Raumtemperatur in °C
 LADUNG = {k: t.ladung for k, t in TEILCHEN.items() if t.ladung and k not in SCHWACH and k not in HYDROXO}
-FLUESSIG = ("H2O", "EtOH", "Glyc", "H2SO4", "Oel", "Bzn")
-OBEN = ("Oel", "Bzn")                     # schwimmen auf dem Wasser
+# Flüssigkeiten mit ml je mol; weitere.py und formel.py ergänzen die Tabellen
+FLUESSIG = {"H2O", "EtOH", "Glyc", "H2SO4", "Oel", "Bzn"}
+OBEN = {"Oel": 880.0 / 0.92, "Bzn": 100.2 / 0.684}   # schwimmen auf dem Wasser
+UNTEN = {}                                # sinken unter das Wasser, zum Beispiel Chloroform
+SIEDE = {}                                # Siedepunkt °C und Verdampfungswärme J/mol, soweit nicht einzeln gerechnet
 MISCHBAR = {"H2O": 18.07, "EtOH": 58.4, "Glyc": 73.1, "H2SO4": 53.3}   # ml je mol
 WAERME = {"H2O": 75.3, "EtOH": 112.0, "Glyc": 221.0, "H2SO4": 139.0, "Oel": 1750.0, "Bzn": 225.0}   # J je mol und K
 # Namen der protonierten Formen schwacher Säuren nach Zahl der H⁺
 FORMEN = {"CO3": {1: "HCO3", 2: "CO2"}, "NH3": {1: "NH4"}, "Ac": {1: "HAc"}, "SO3": {1: "HSO3", 2: "H2SO3"}, "S2": {1: "HS", 2: "H2S"},
-          "ClO": {1: "HClO"}, "Nit": {1: "HNO2"}, "CrO4": {1: "HCrO4"}}
+          "ClO": {1: "HClO"}, "Nit": {1: "HNO2"}, "CrO4": {1: "HCrO4"}, "Benz": {1: "BenzH"}}
 LN10 = math.log(10)
 WASSER_FARBE = (0.0022, 0.0007, 0.0003)
 
@@ -152,21 +155,30 @@ class Inhalt:
 
     def v_wasser(self):
         """Volumen der wässrigen Phase in ml (gelöste Salze zählen grob mit)."""
-        v = sum(self.n.get(k, 0.0) * m for k, m in MISCHBAR.items())
-        if v < 1e-6:
-            return 0.0
-        return v + 12.0 * sum(x for k, x in self.n.items() if k in TEILCHEN and k not in FLUESSIG)
+        v = geloest = 0.0
+        for k, x in self.n.items():
+            m = MISCHBAR.get(k)
+            if m is not None:
+                v += x * m
+            elif k in TEILCHEN and k not in FLUESSIG:
+                geloest += x
+        return v + 12.0 * geloest if v >= 1e-6 else 0.0
 
     def _nadeln(self, k):
         """Durchwachsene Kristallmasse (Taschenwärmer): wird als Nadeln gezeigt, nicht als Pulver."""
         return k == "NaAc" and self.auskristallisiert.get(k, 0.0) > 1e-4
 
     def v_oel(self):
-        return self["Oel"] * 880.0 / 0.92 + self["Bzn"] * 100.2 / 0.684
+        """Volumen der Schicht über dem Wasser in ml."""
+        return sum(x * OBEN[k] for k, x in self.n.items() if k in OBEN)
+
+    def v_schwer(self):
+        """Volumen der Schicht unter dem Wasser in ml."""
+        return sum(x * UNTEN[k] for k, x in self.n.items() if k in UNTEN) if UNTEN else 0.0
 
     def trocken_loesung(self):
         """Fast kein Wasser in der Flüssigkeit (konzentrierte Schwefelsäure, Glycerin, Alkohol): Salze lösen sich darin nicht."""
-        rest = self["EtOH"] * 58.4 + self["Glyc"] * 73.1 + self["H2SO4"] * 110.0
+        rest = sum(x * (110.0 if k == "H2SO4" else MISCHBAR[k]) for k, x in self.n.items() if k in MISCHBAR and k != "H2O")
         return rest > 0 and rest > 1.9 * self["H2O"] * 18.07
 
     def v_fest_fein(self):
@@ -183,7 +195,7 @@ class Inhalt:
 
     def volumen(self):
         """Flüssigkeit in ml."""
-        return self.v_wasser() + self.v_oel()
+        return self.v_wasser() + self.v_oel() + self.v_schwer()
 
     def masse(self):
         m = 0.0
@@ -360,26 +372,33 @@ class Inhalt:
         """Nimmt ml Flüssigkeit heraus. von: 'oben' (Gießen: Öl zuerst) oder 'unten' (Hahn: Wasser zuerst).
         feststoff: Anteil des aufgewirbelten Feststoffs, der mitkommt."""
         p = Inhalt(self.t, 0.0)
-        vw, vo = self.v_wasser(), self.v_oel()
-        if ml <= 0 or vw + vo <= 0:
+        vw, vo, vs = self.v_wasser(), self.v_oel(), self.v_schwer()
+        ges = vw + vo + vs
+        if ml <= 0 or ges <= 0:
             return p
-        ml = min(ml, vw + vo)
+        ml = min(ml, ges)
         if self.emulsion > 0.4:
-            nw = ml * vw / (vw + vo)
+            no, nw, ns = ml * vo / ges, ml * vw / ges, ml * vs / ges
         elif von == "oben":
-            nw = max(0.0, ml - vo)
+            no = min(ml, vo)
+            nw = min(ml - no, vw)
+            ns = ml - no - nw
         else:
-            nw = min(ml, vw)
-        no = ml - nw
+            ns = min(ml, vs)
+            nw = min(ml - ns, vw)
+            no = ml - ns - nw
         fw = nw / vw if vw > 0 else 0.0
         fo = no / vo if vo > 0 else 0.0
+        fs = ns / vs if vs > 0 else 0.0
         for k in list(self.n):
             if k in OBEN:
                 f = fo
+            elif k in UNTEN:
+                f = fs
             elif k in FEST:
-                f = fw * self.schwebe * feststoff if FEST[k].form != "stueck" else 0.0
+                f = (fw if vw > 0 else max(fo, fs)) * self.schwebe * feststoff if FEST[k].form != "stueck" else 0.0
             else:
-                f = fw
+                f = fw if vw > 0 else max(fo, fs)
             if f > 0:
                 x = self.n[k] * min(f, 1.0)
                 p.add(k, x)
@@ -416,7 +435,7 @@ class Inhalt:
             for i in range(3):
                 a[i] += e[i] * c
         cl, t = self.c("Cl"), self.t
-        zieht = self._ausgeschuettelt()
+        zieht = sum(self._ausgeschuettelt())
         for k in self.n:
             tl = TEILCHEN.get(k)
             if tl is None or not any(tl.farbe):
@@ -451,25 +470,42 @@ class Inhalt:
         return tuple(a)
 
     def _ausgeschuettelt(self):
-        """Anteil von Iod und Brom, der im Benzin auf dem Wasser steckt."""
-        if self["Bzn"] <= 0:
-            return 0.0
-        vb = self["Bzn"] * 146.5
-        return min(1.0, self.emulsion + self.ruehren + self.uhr.get("ausschuetteln", 0.0)) * 90 * vb / (90 * vb + max(self.v_wasser(), 0.1))
+        """Anteile von Iod und Brom, die in der oberen und in der unteren unpolaren Schicht stecken."""
+        vo, vu = self.v_oel() - self["Oel"] * OBEN["Oel"], self.v_schwer()
+        if vo + vu <= 0:
+            return 0.0, 0.0
+        w = self.v_wasser()
+        f = min(1.0, self.emulsion + self.ruehren + self.uhr.get("ausschuetteln", 0.0)) if w > 0.05 else 1.0
+        ges = 90 * (vo + vu) + max(w, 0.1)
+        return f * 90 * vo / ges, f * 90 * vu / ges
+
+    def _schichtfarbe(self, schicht, v, zieht):
+        a = [0.001, 0.001, 0.002]
+        for k, x in self.n.items():
+            if k in schicht:                              # eigene Farbe der Flüssigkeit
+                e, c = TEILCHEN[k].farbe if k != "Oel" else (0.0191, 0.0717, 0.593), x / v * 1000
+                for i in range(3):
+                    a[i] += e[i] * c
+        for k, e in (("I2", (300.0, 900.0, 160.0)), ("Br2", (2.0, 45.0, 210.0))):
+            c = self[k] * zieht / v * 1000
+            for i in range(3):
+                a[i] += e[i] * c * 0.10
+        return tuple(a)
 
     def oelfarbe(self):
         """Absorption der oberen Schicht je cm."""
         v = self.v_oel()
-        if v <= 0:
-            return (0.0, 0.0, 0.0)
-        f = self["Oel"] * 880.0 / 0.92 / v
-        a = [0.02 * f + 0.001, 0.075 * f + 0.001, 0.62 * f + 0.002]
-        z = self._ausgeschuettelt()
-        for k, e in (("I2", (300.0, 900.0, 160.0)), ("Br2", (2.0, 45.0, 210.0))):
-            c = self[k] * z / v * 1000
-            for i in range(3):
-                a[i] += e[i] * c * 0.10
-        return tuple(a)
+        return self._schichtfarbe(OBEN, v, self._ausgeschuettelt()[0]) if v > 0 else (0.0, 0.0, 0.0)
+
+    def schwerfarbe(self):
+        """Absorption der unteren Schicht je cm."""
+        v = self.v_schwer()
+        return self._schichtfarbe(UNTEN, v, self._ausgeschuettelt()[1]) if v > 0 else (0.0, 0.0, 0.0)
+
+    def gussfarbe(self):
+        """Absorption der Schicht mit dem größten Volumen, für Strahl, Tropfen und Pfütze."""
+        vw, vo, vs = self.v_wasser(), self.v_oel(), self.v_schwer()
+        return self.farbe() if vw >= max(vo, vs) else self.oelfarbe() if vo >= vs else self.schwerfarbe()
 
     def trueb(self):
         """(Farbe des feinen Feststoffs, g je ml aufgewirbelt, g gesamt)."""
@@ -505,6 +541,8 @@ class Inhalt:
             if self.lohe[3] <= 0:
                 self.lohe = None
         if not self.n:
+            if self.kopf:                                 # leeres Gefäß, aber Gase darin
+                reaktionen.gasraum(self, dt)
             return
         v = self.v_wasser()
         self.garten = v > 5 and self.n.get("SiO3", 0.0) / v > 1.5e-4
@@ -527,7 +565,7 @@ class Inhalt:
         for k, z in f.ionen.items():
             c = sp.frei.get(k, 0.0)
             if f.oh < 0:
-                c = sp.frei.get({"CO3": "HCO3", "NH3": "NH4", "CrO4": "HCrO4"}.get(k, k), c)
+                c = sp.frei.get({"CO3": "HCO3", "NH3": "NH4", "CrO4": "HCrO4", "Benz": "BenzH"}.get(k, k), c)
             if c <= 0:
                 return 0.0
             p *= c ** z
@@ -827,7 +865,7 @@ class Inhalt:
         if "CuSO4w" in self.n and self["H2O"] > 1e-5 and self.t < 100 and self["H2SO4"] < 1e-5:
             self._umsatz(self["CuSO4w"] * min(0.8, 1.2 * dt) + 1e-6, {"H2O": 5, "CuSO4w": 1}, {"CuSO4H": 1}, -78, 0.9)
             self.melde("hydrat", 0.8, "CuSO₄ + 5 H₂O → CuSO₄·5H₂O", "Das weiße Kupfersulfat nimmt Wasser auf, wird blau und heiß. So weist man Wasser nach.")
-        if self.v_wasser() > 0.4 or self.v_oel() > 0.4:
+        if self.volumen() > 0.4:
             return
         for k in ("CuSO4H", "CuSO4k"):
             if k in self.n and self.t > 95:
@@ -895,7 +933,8 @@ class Inhalt:
         verlust = kuehlung * (1 + 0.004 * max(self.t - 100, 0))
         self.t += (watt - verlust * (self.t - umgebung)) / c * dt
         nw, ne = self["H2O"], self["EtOH"]
-        if nw + ne < 1e-5 and self["Bzn"] <= 0:
+        fluechtig = [k for k in self.n if k in SIEDE] if SIEDE else []
+        if nw + ne < 1e-5 and self["Bzn"] <= 0 and not fluechtig:
             return
         xe = ne / max(nw + ne, 1e-9)
         if self["Bzn"] > 0 and self.t > 98:
@@ -905,6 +944,26 @@ class Inhalt:
             self.kopf["Bzng"] = min(0.6, self.kopf.get("Bzng", 0.0) + x * 24465 / max(self.luftraum, 50))
             self.siedet = max(self.siedet, 0.6)
             self.melde("sieden", 0.6, "flüssig → gasförmig", "Das Benzin siedet bei 98 °C und bildet leicht entzündlichen Dampf.")
+        for k in fluechtig:                               # Lösungsmittel aus weitere.py
+            tb, hv = SIEDE[k]
+            if k in MISCHBAR and tb < 100:                # verdünnt siedet es höher
+                tb += (100 - tb) * (1 - self[k] / sum(x for q, x in self.n.items() if q in MISCHBAR)) ** 2
+            if self.t > tb:
+                x = min(self[k], (self.t - tb) * self.kapazitaet() / hv)
+                self.siedet = max(self.siedet, min(1.0, 0.25 + x / dt * 220))
+                self.t_dampf = tb
+                self.melde("sieden", 0.6, "flüssig → gasförmig", f"{TEILCHEN[k].name} siedet bei {tb:.0f} °C.")
+            elif self.t > 28:                             # Verdunsten, Dampfdruck nach Clausius-Clapeyron
+                p = 760 * math.exp(-hv / 8.314 * (1 / (self.t + 273.15) - 1 / (tb + 273.15)))
+                x = min(self[k] * 0.2, 2.5e-7 * p * dt)
+            else:
+                continue
+            self.add(k, -x)
+            self.waerme(-x * hv)
+            self.dampf[k] = self.dampf.get(k, 0.0) + x
+            if k in MISCHBAR and self._fast_trocken():
+                self._eintrocknen()
+        nw, ne = self["H2O"], self["EtOH"]
         if self["H2SO4"] > 0.5 * nw:
             if self.t > 100 and nw > 0:                   # etwas Wasser entweicht aus der heißen Säure
                 self._verdampfen(0.0, min(nw * 0.1, nw * 0.0004 * (self.t - 100) * dt))
@@ -960,8 +1019,11 @@ class Inhalt:
             self.dampf["H2O"] = self.dampf.get("H2O", 0) + wasser
         self.waerme(-(ethanol * 38600 + wasser * 40700))
         # Reste ohne Wasser auskristallisieren lassen
-        if self["H2O"] < 2e-3 and self["EtOH"] < 1e-3 and self["H2SO4"] < 1e-4 and self["Glyc"] < 1e-4:
+        if self._fast_trocken():
             self._eintrocknen()
+
+    def _fast_trocken(self):
+        return all(x < {"H2O": 2e-3, "EtOH": 1e-3}.get(k, 1e-4) for k, x in self.n.items() if k in MISCHBAR)
 
     def _eintrocknen(self):
         """Letzter Rest Wasser ist weg: gelöste Salze werden fest."""
@@ -979,7 +1041,7 @@ class Inhalt:
                     self.add(k, x)
                     for i, z in f.ionen.items():
                         self.add(i, -z * x)
-        for k in [k for k in self.n if k in TEILCHEN and k not in OBEN and k not in ("Glyc", "H2SO4")]:
+        for k in [k for k in self.n if k in TEILCHEN and (k not in FLUESSIG or k in ("H2O", "EtOH"))]:
             del self.n[k]
         self._sp = None
 

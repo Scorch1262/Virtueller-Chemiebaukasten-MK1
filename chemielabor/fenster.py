@@ -17,6 +17,8 @@ from . import thema as T
 from .ansicht3d import Ansicht3D
 from .bausteine import Diagramm, Farbfeld, GeraeteKachel, Karte, MengenFenster, Regler, StoffZeile, stoff_fenster
 from .chemie import RAUM, Inhalt
+from .formel import EIGENE, suche, vergiss
+from .formelfeld import EigenerStoff, Formelkasten
 from .geraete import GERAETE_GRUPPEN, TYPEN
 from .labor import Gasprobe, Labor, Schaubild, Schuetteln, umfuellen, zugabe
 from .stoffe import CHEMIKALIEN, FEST, GASE, GIFTIG, GRUPPEN, INDIKATOREN, TEILCHEN, einheit
@@ -102,7 +104,7 @@ class Hauptfenster(QMainWindow):
         self.rueck = []
         self.popup = None
         self.regler = {}
-        self._warten = None                               # Aktion, die auf die Zielwahl wartet
+        self._warten = self._warten_leer = None           # Aktionen, die auf die Zielwahl warten
         w = QWidget()
         w.setObjectName("wurzel")
         self.setCentralWidget(w)
@@ -123,6 +125,8 @@ class Hauptfenster(QMainWindow):
         s.gewaehlt.connect(self.zeige_auswahl)
         s.vor_aenderung.connect(self.merke)
         s.stoff_abgelegt.connect(self.stoff_fragen)
+        s.stoff_auf_tisch.connect(self.stoff_auf_tisch)
+        s.leer_gewaehlt.connect(self._leer)
         s.umfuellen_wunsch.connect(self.umfuellen_fragen)
         s.ziel_gewaehlt.connect(self._ziel)
         s.hinweis.connect(self.sage)
@@ -146,15 +150,16 @@ class Hauptfenster(QMainWindow):
         k = QFrame()
         k.setObjectName("kopf")
         z = QHBoxLayout(k)
-        z.setContentsMargins(14, 8, 14, 8)
+        z.setContentsMargins(11, 8, 11, 8)
         z.setSpacing(7)
         m = QLabel("CHEMIE-LABOR")
         m.setObjectName("marke")
         v = QLabel(f"MK1 · v{__version__}")
         v.setObjectName("version")
+        self.kopfleiste = k
         z.addWidget(m)
         z.addWidget(v)
-        z.addSpacing(14)
+        z.addSpacing(5)
 
         def knopf(text, tipp, tun, pruefbar=False):
             b = QPushButton(text)
@@ -168,11 +173,12 @@ class Hauptfenster(QMainWindow):
         knopf("Speichern …", f"Aufbau mit Inhalten speichern ({T.STRG}S)", self.speichern)
         self.b_zurueck = knopf("Rückgängig", f"Letzte Änderung zurücknehmen ({T.STRG}Z)", self.zurueck)
         self.b_zurueck.setEnabled(False)
+        self.b_formel = knopf("+ Formel", f"Stoff über seine Formel hinzufügen, zum Beispiel H2O ({T.STRG}F)", self.formel_eingeben)
         z.addStretch(1)
         self.b_pause = knopf("❚❚", "Pause (Leertaste)", self.pause_um, True)
         self.b_pause.setFixedWidth(40)
         self.b_pause.setAccessibleName("Pause")
-        l = QLabel("ZEITRAFFER")
+        l = l_raffer = QLabel("ZEITRAFFER")
         l.setObjectName("kicker")
         z.addWidget(l)
         self.tempo_gruppe = QButtonGroup(self)
@@ -188,11 +194,15 @@ class Hauptfenster(QMainWindow):
         z.addStretch(1)
         self.b_licht = knopf("Licht", "Raumlicht an/aus (L)", self.licht_um, True)
         self.b_licht.setChecked(True)
-        knopf("Aufwischen", "Pfützen und Schaum vom Tisch entfernen", self.aufwischen)
-        knopf("Bild …", "3D-Ansicht als PNG speichern", self.bild_speichern)
+        b_wisch = knopf("Aufwischen", "Pfützen und Schaum vom Tisch entfernen", self.aufwischen)
+        b_bild = knopf("Bild …", "3D-Ansicht als PNG speichern", self.bild_speichern)
         b = knopf("Mehr", "Darstellung, Hilfe, Info", lambda: None)
         me = QMenu(b)
         b.setMenu(me)
+        a_wisch = me.addAction("Aufwischen", self.aufwischen)
+        a_bild = me.addAction("Bild speichern …", self.bild_speichern)
+        # Bei schmalem Fenster verschwinden diese Teile der Reihe nach aus der Kopfzeile, die Knöpfe stehen dann im Menü
+        self.kopf_schmal = [(l_raffer, None), (b_bild, a_bild), (v, None), (b_wisch, a_wisch)]
         a = me.addAction("Schilder in der 3D-Ansicht")
         a.setCheckable(True)
         a.setChecked(True)
@@ -211,6 +221,28 @@ class Hauptfenster(QMainWindow):
         me.addAction("Bedienung (F1)", self.hilfe)
         me.addAction("Über dieses Programm", self.info)
         return k
+
+    def _kopf_anpassen(self):
+        """Kopfzeile auf die Fensterbreite kürzen, damit kein Knopf abgeschnitten wird."""
+        for w, a in self.kopf_schmal:
+            w.setVisible(True)
+            if a is not None:
+                a.setVisible(False)
+        for w, a in self.kopf_schmal:
+            self.kopfleiste.layout().invalidate()
+            if self.kopfleiste.layout().sizeHint().width() <= self.width():
+                break
+            w.setVisible(False)
+            if a is not None:
+                a.setVisible(True)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._kopf_anpassen()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._kopf_anpassen()
 
     def _links(self):
         w = QWidget()
@@ -311,14 +343,27 @@ class Hauptfenster(QMainWindow):
         v = QVBoxLayout(s)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(8)
-        such = QLineEdit()
-        such.setPlaceholderText("Name oder Formel suchen")
+        such = self.such = QLineEdit()
+        such.setPlaceholderText("Formel oder Name, z. B. H2O")
+        such.setAccessibleName("Formel oder Name")
+        such.setToolTip("Formel eingeben und mit der Eingabetaste ins Gefäß geben. Beispiele: H2O, NaCl, Ca(OH)2, CuSO4*5H2O, CO2")
         such.setClearButtonEnabled(True)
         v.addWidget(such)
+        self.formelkasten = Formelkasten()
+        self.formelkasten.stoff.connect(self.stoff_geklickt)
+        self.formelkasten.eigener.connect(self.eigener_stoff)
+        v.addWidget(self.formelkasten)
         li = QWidget()
         l = QVBoxLayout(li)
         l.setContentsMargins(0, 0, 4, 0)
         l.setSpacing(4)
+        self.k_eigene = QLabel("EIGENE STOFFE")
+        self.k_eigene.setObjectName("kicker")
+        l.addWidget(self.k_eigene)
+        self.l_eigene = QVBoxLayout()
+        self.l_eigene.setSpacing(4)
+        l.addLayout(self.l_eigene)
+        self.eigene_zeilen = {}
         self.stoff_zeilen = []
         for g in GRUPPEN:
             k = QLabel(g.upper())
@@ -333,21 +378,76 @@ class Hauptfenster(QMainWindow):
                     ze.append(x)
                     l.addWidget(x)
             self.stoff_zeilen.append((k, ze))
+        self.l_nichts = QLabel("Im Regal steht nichts Passendes.")
+        self.l_nichts.setStyleSheet(f"color:{T.GEDAEMPFT};font-size:8.5pt")
+        self.l_nichts.hide()
+        l.addWidget(self.l_nichts)
         l.addStretch(1)
         such.textChanged.connect(self._stoffe_filtern)
+        such.returnPressed.connect(self._formel_nehmen)
         v.addWidget(rollbar(li), 1)
+        self._eigene_zeigen()
         return s
 
     def _stoffe_filtern(self, text):
         t = text.lower().strip()
         tief = str.maketrans("₀₁₂₃₄₅₆₇₈₉", "0123456789")
-        for k, ze in self.stoff_zeilen:
+        e = self.formelkasten.zeige(text, {x.key for _k, ze in self.stoff_zeilen for x in ze})
+        gezeigt = set(e.treffer) if e.formel is not None else set()
+        genau = bool(gezeigt) and text.strip()[:1].isupper()   # eindeutige Formel: das Regal darunter bleibt leer
+        gesamt = 0
+        for k, ze in [*self.stoff_zeilen, (self.k_eigene, list(self.eigene_zeilen.values()))]:
             da = 0
             for x in ze:
-                an = t in f"{x.c.name} {x.c.formel} {x.c.formel.translate(tief)} {x.c.text}".lower()
+                an = not genau and x.key not in gezeigt and t in f"{x.c.name} {x.c.formel} {x.c.formel.translate(tief)} {x.c.text}".lower()
                 x.setVisible(an)
                 da += an
             k.setVisible(da > 0)
+            gesamt += da
+        self.l_nichts.setVisible(gesamt == 0 and not self.formelkasten.isVisibleTo(self.formelkasten.parentWidget()))
+
+    # ------------------------------------------------------------------ Stoffe über die Formel
+    def formel_eingeben(self):
+        """Formelfeld öffnen und den Cursor hineinsetzen."""
+        self.stapel.setCurrentIndex(2)
+        self.reiter.button(2).setChecked(True)
+        self.such.setFocus()
+        self.such.selectAll()
+
+    def _formel_nehmen(self):
+        """Eingabetaste im Formelfeld: bester Treffer, sonst eigener Stoff."""
+        e = suche(self.such.text())
+        if e.treffer:
+            self.stoff_geklickt(e.treffer[0])
+        elif e.formel is not None:
+            self.eigener_stoff(e.formel.schoen)
+        elif e.meldung:
+            self.sage(e.meldung)
+
+    def eigener_stoff(self, formel):
+        d = EigenerStoff(formel, self)
+        dunkle_titelleiste(d)
+        if d.exec() == QDialog.Accepted:
+            self._eigene_zeigen()
+            self.stoff_geklickt(d.schluessel)
+
+    def _eigene_zeigen(self):
+        """Liste der eigenen Stoffe an den Bestand anpassen."""
+        for k in [k for k in self.eigene_zeilen if k not in EIGENE]:
+            x = self.eigene_zeilen.pop(k)
+            x.hide()
+            x.deleteLater()
+        for k in EIGENE:
+            if k not in self.eigene_zeilen:
+                x = StoffZeile(k)
+                x.geklickt.connect(lambda d: self.stoff_geklickt(d.split(":")[1]))
+                x.setContextMenuPolicy(Qt.ActionsContextMenu)
+                a = QAction("Aus der Liste entfernen", x)
+                a.triggered.connect(lambda _=0, k=k: (vergiss(k), self._eigene_zeigen()))
+                x.addAction(a)
+                self.eigene_zeilen[k] = x
+                self.l_eigene.addWidget(x)
+        self._stoffe_filtern(self.such.text())
 
     def _rechts(self):
         li = QWidget()
@@ -441,7 +541,7 @@ class Hauptfenster(QMainWindow):
 
     def _kuerzel(self):
         for t, f in ((QKeySequence.New, self.neu), (QKeySequence.Open, self.oeffnen), (QKeySequence.Save, self.speichern), (QKeySequence.Undo, self.zurueck),
-                     ("F1", self.hilfe), ("F11", lambda: self.showNormal() if self.isFullScreen() else self.showFullScreen())):
+                     (QKeySequence.Find, self.formel_eingeben), ("F1", self.hilfe), ("F11", lambda: self.showNormal() if self.isFullScreen() else self.showFullScreen())):
             QShortcut(QKeySequence(t), self, f)
         for t, f in (("Space", lambda: self.b_pause.click()), ("Delete", self.entfernen), ("Backspace", self.entfernen), ("Escape", self.abbrechen), ("L", lambda: self.b_licht.click()),
                      ("H", self.kamera_heim), ("R", lambda: self.drehen(15)), ("Shift+R", lambda: self.drehen(-15)),
@@ -473,6 +573,7 @@ class Hauptfenster(QMainWindow):
         self.sicht.setze_labor(l)
         self.b_zurueck.setEnabled(bool(self.rueck))
         self.sicht.waehle(l.suche(nr) if nr else None)
+        self._eigene_zeigen()
         self.sage("Letzte Änderung zurückgenommen")
 
     def neu(self):
@@ -652,23 +753,50 @@ class Hauptfenster(QMainWindow):
         self.sicht.waehle(g)
 
     def stoff_geklickt(self, key):
+        """Chemikalie ins ausgewählte oder einzige Gefäß geben, sonst nach dem Ziel fragen."""
+        sonst = "kolbenprober" if CHEMIKALIEN[key].art == "gas" else "magnesia"
         g = self.sicht.auswahl
-        if g is not None and (g.inhalt is not None or g.typ.key == "magnesia"):
-            p = self.sicht.bildpunkt(g.mund() if g.inhalt is not None else g.M[:3, 3]) or QPointF(200, 200)
-            self.stoff_fragen(key, g, p)
-        elif any(q.inhalt is not None for q in self.labor.geraete):
-            self._waehle_ziel(f"{CHEMIKALIEN[key].name}: Gefäß anklicken", lambda q: q.inhalt is not None or q.typ.key == "magnesia", lambda q, p: self.stoff_fragen(key, q, p))
+        if g is None or g.inhalt is None and g.typ.key != sonst:
+            da = [q for q in self.labor.geraete if q.inhalt is not None]
+            if not da:
+                self.stoff_auf_tisch(key)
+                return
+            g = da[0] if len(da) == 1 else None
+        if g is not None:
+            self.sicht.waehle(g)
+            self.stoff_fragen(key, g, self._ort(g))
         else:
-            self.sage("Zuerst ein Gefäß auf den Tisch stellen")
+            self._waehle_ziel(f"{CHEMIKALIEN[key].name}: Gefäß anklicken oder freie Stelle für ein neues", lambda q: q.inhalt is not None or q.typ.key == sonst,
+                              lambda q, p: self.stoff_fragen(key, q, p), lambda x, z: self.stoff_auf_tisch(key, x, z))
 
-    def _waehle_ziel(self, text, filter_, dann):
+    def _ort(self, g):
+        return self.sicht.bildpunkt(g.mund() if g.inhalt is not None else g.M[:3, 3]) or QPointF(200, 200)
+
+    def stoff_auf_tisch(self, key, x=0.0, z=6.0):
+        """Neues Gefäß hinstellen und die Chemikalie hineingeben."""
+        self.merke()
+        l = self.labor
+        t = TYPEN["erlen250" if CHEMIKALIEN[key].art == "gas" else "becher250"]
+        x, z = l.freier_platz(t, x, z)
+        g = l.neu(t.key, x, z)
+        l.lagen()
+        self.sicht.waehle(g)
+        self.stoff_fragen(key, g, self._ort(g))
+
+    def _waehle_ziel(self, text, filter_, dann, leer=None):
         self.sicht.modus, self.sicht.modus_filter, self._warten = text, filter_, dann
+        self._warten_leer, self.sicht.modus_leer = leer, leer is not None
         self.sicht.setFocus()
+
+    def _leer(self, x, z):
+        f, self._warten, self._warten_leer = self._warten_leer, None, None
+        if f is not None:
+            f(x, z)
 
     def _ziel(self, g):
         f, self._warten = self._warten, None
         if f is not None:
-            f(g, self.sicht.bildpunkt(g.mund() if g.inhalt is not None else g.M[:3, 3]) or QPointF(200, 200))
+            f(g, self._ort(g))
 
     def _oeffne_popup(self, f, pos):
         if self.popup is not None:
@@ -685,12 +813,25 @@ class Hauptfenster(QMainWindow):
         f.feld.setFocus()
 
     def stoff_fragen(self, key, g, pos):
-        if g.typ.key == "magnesia":
+        gas = CHEMIKALIEN[key].art == "gas"
+        if g.typ.key == "magnesia" and not gas:
             self.merke()
             zugabe(self.labor, g, key, 1)
             return
+        if g.typ.key == "kolbenprober" and gas:
+            frei = round(100.0 - sum(g.gas.values()), 1)
+            if frei < 0.5:
+                self.sage(f"{g.name} ist voll")
+                return
+            f = MengenFenster(CHEMIKALIEN[key].name, "ml", min(50.0, frei), frei, gefahr=CHEMIKALIEN[key].gefahr, knopf="Einleiten", eltern=self.sicht)
+            f.bestaetigt.connect(lambda m, _k: g in self.labor.geraete and (self.merke(), zugabe(self.labor, g, key, m)))
+            self._oeffne_popup(f, pos)
+            return
+        if g.inhalt is None:
+            self.sage(f"{CHEMIKALIEN[key].name} passt nicht zu: {g.name}")
+            return
         frei = g.typ.form.voll - g.inhalt.volumen() - g.inhalt.v_stuecke()
-        if frei < 0.3 and einheit(key) == "ml":
+        if frei < 0.3 and einheit(key) == "ml" and not gas:
             self.sage(f"{g.name} ist voll")
             return
         ziel = g
@@ -706,7 +847,7 @@ class Hauptfenster(QMainWindow):
             if ziel in self.labor.geraete:
                 self.merke()
                 zugabe(self.labor, ziel, key, m, k)
-                self.labor.pruefe(ziel)
+                self.labor.pruefe(ziel, next(iter(CHEMIKALIEN[key].teile)) if gas else None)
         f.bestaetigt.connect(los)
         self._oeffne_popup(f, pos)
 
@@ -923,11 +1064,12 @@ class Hauptfenster(QMainWindow):
             self.l_sperre.hide()
         else:
             v, nass = i.volumen(), i.v_wasser() > 0.5
+            schicht = v > 0.5 and not nass
             wv.setText(z_(v, 1 if v < 100 else 0))
             wt.setText(z_(i.t, 1))
             wp.setText(z_(max(-1.0, min(15.0, i.ph())), 2) if nass else "–")
-            if nass:
-                f = np.exp(-np.array(i.farbe()) * 3.0)
+            if nass or schicht:
+                f = np.exp(-np.array(i.gussfarbe() if schicht else i.farbe()) * 3.0)
                 tf, tr, _ = i.trueb()
                 x = min(1.0, tr * 220)
                 f = (f * 0.93 + 0.03) * (1 - x) + np.array(tf) * x
@@ -1034,6 +1176,7 @@ class Hauptfenster(QMainWindow):
             self.merke()
         self._spieler_weg()
         self.sicht.setze_labor(l)
+        self._eigene_zeigen()
         if "kamera" in d:
             z, a, g, n = d["kamera"]
             self.sicht.flug((z, a, g, n))
@@ -1117,7 +1260,7 @@ class Hauptfenster(QMainWindow):
 
     def hilfe(self):
         z = [("Gerät auf den Tisch", "aus der Liste ziehen oder anklicken"), ("Teile verbinden", "ans andere Gerät ziehen, freie Anschlüsse leuchten auf"),
-             ("Chemikalie zugeben", "auf ein Gefäß ziehen, Menge wählen"), ("Umfüllen", "Gefäß auf ein anderes ziehen oder „Umfüllen …“"),
+             ("Chemikalie zugeben", "auf ein Gefäß oder eine freie Stelle ziehen, Menge wählen"), ("Stoff über die Formel", f"{T.STRG}F, Formel eingeben (z. B. H2O), Eingabetaste"), ("Umfüllen", "Gefäß auf ein anderes ziehen oder „Umfüllen …“"),
              ("Anzünden", "Gefäß anklicken, „Brennender Span“"), ("Flamme löschen", "Gefäß anklicken, „Flamme abdecken“"),
              ("Kamera", "freie Fläche oder rechte Maustaste ziehen, Mausrad zoomt, Umschalt verschiebt"), ("Nah heran", "Doppelklick oder F"),
              ("Drehen, Entfernen", "R, Entf"), ("Pause, Licht, Kamera zurück", "Leertaste, L, H"), ("Rückgängig, Vollbild", f"{T.STRG}Z, F11"), ("Scherben und Pfützen", "„Aufwischen“ oben rechts")]

@@ -34,6 +34,8 @@ class Ansicht3D(QOpenGLWidget):
     gewaehlt = Signal(object)
     vor_aenderung = Signal()
     stoff_abgelegt = Signal(str, object, QPointF)        # Chemikalie, Gerät, Ort im Fenster
+    stoff_auf_tisch = Signal(str, float, float)          # Chemikalie auf freie Stelle gezogen
+    leer_gewaehlt = Signal(float, float)                 # freie Stelle statt eines Geräts angeklickt
     umfuellen_wunsch = Signal(object, object, QPointF)
     ziel_gewaehlt = Signal(object)                       # Gerät oder None (abgebrochen)
     hinweis = Signal(str)
@@ -54,7 +56,7 @@ class Ansicht3D(QOpenGLWidget):
         self.auswahl = None
         self.unter_maus = None
         self.modus = None                                 # None oder Text: Ziel für eine Aktion wählen
-        self.modus_filter = None
+        self.modus_filter, self.modus_leer = None, False
         self.tempo, self.pause = 1.0, False
         self.licht, self.licht_ziel = 1.0, 1.0
         self.schilder = True
@@ -202,6 +204,11 @@ class Ansicht3D(QOpenGLWidget):
         p = a + d * t
         return float(p[0]), float(p[2])
 
+    def _freier_tisch(self, pos):
+        """Tischpunkt unter der Maus oder None, wenn sie neben den Tisch zeigt."""
+        p = self.tischpunkt(pos)
+        return p if p is not None and abs(p[0]) < TISCH[0] and abs(p[1]) < TISCH[1] else None
+
     def treffer(self, pos, ohne=()):
         """Vorderstes Gerät unter dem Mauszeiger."""
         a, d = self.strahl(pos)
@@ -272,6 +279,9 @@ class Ansicht3D(QOpenGLWidget):
                 if g is not None and (self.modus_filter is None or self.modus_filter(g)):
                     self.modus = None
                     self.ziel_gewaehlt.emit(g)
+                elif g is None and self.modus_leer and self._freier_tisch(pos) is not None:
+                    self.modus = None
+                    self.leer_gewaehlt.emit(*self._freier_tisch(pos))
                 elif g is not None:
                     self.hinweis.emit("Dieses Gerät passt hier nicht. Esc bricht ab.")
                 self._druck = None
@@ -413,7 +423,8 @@ class Ansicht3D(QOpenGLWidget):
         pos = e.position()
         if art == "stoff":
             g = self.treffer(pos)
-            self._ueber = g if g is not None and (g.inhalt is not None or g.typ.key == "magnesia") else None
+            sonst = "kolbenprober" if CHEMIKALIEN[key].art == "gas" else "magnesia"
+            self._ueber = g if g is not None and (g.inhalt is not None or g.typ.key == sonst) else None
         else:
             if self._geist is None:
                 self._geist = self.labor.neu(key)
@@ -441,8 +452,10 @@ class Ansicht3D(QOpenGLWidget):
             if self._ueber is not None:
                 self.waehle(self._ueber)
                 self.stoff_abgelegt.emit(key, self._ueber, e.position())
+            elif self.treffer(e.position()) is None and self._freier_tisch(e.position()) is not None:
+                self.stoff_auf_tisch.emit(key, *self._freier_tisch(e.position()))
             else:
-                self.hinweis.emit(f"{CHEMIKALIEN[key].name} bitte auf ein Gefäß ziehen")
+                self.hinweis.emit(f"{CHEMIKALIEN[key].name} bitte auf ein Gefäß oder eine freie Stelle ziehen")
         elif self._geist is not None:
             g = self._geist
             g.hand = None

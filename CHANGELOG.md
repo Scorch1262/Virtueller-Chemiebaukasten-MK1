@@ -1,5 +1,17 @@
 # Änderungen
 
+## 1.3.0
+
+- Stoffe lassen sich über ihre Formel hinzufügen (zum Beispiel H2O): Knopf „+ Formel“, Strg+F oder das Feld unter „Chemikalien“
+- Salze, Säuren und Laugen setzt das Programm aus bekannten Ionen selbst zusammen, sie reagieren wie die aus dem Regal
+- 14 weitere Flüssigkeiten, 21 Gase zum Einleiten und weitere Feststoffe, darunter Chloroform als Schicht unter dem Wasser
+- Gültige, aber unbekannte Formeln werden zu einem eigenen Stoff mit Name, Farbe, Zustand und Dichte, der nicht reagiert
+- Eine Chemikalie auf den leeren Tisch gezogen oder ohne Gefäß gewählt stellt von selbst ein Gefäß hin
+- Neunte gesperrte Gruppe: Acetylen mit Silber- oder Kupfersalz. Die anderen Sperren gelten auch für die neuen Stoffe
+- Glimmspanprobe: Auch Stickstoff, Helium und andere Gase ersticken die Flamme, in Sauerstoff brennt der Span heller
+- Gefüllte Gefäße: Der Glasboden spiegelt nicht mehr durch dunkle Flüssigkeiten hindurch
+- Kopfzeile: Bei schmalem Fenster werden keine Knöpfe mehr abgeschnitten, sie wandern ins Menü „Mehr“
+
 ## 1.2.0
 
 - Gesperrte Reaktionen haben jetzt eine allgemeine Begründung und einen Warnhinweis, sortiert in acht Gefahrengruppen

@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .chemie import MISCHBAR, OBEN, SIEDE, UNTEN
 from .stoffe import BRENNGAS, FEST, FLAMMEN, GASE, INDIKATOREN, TEILCHEN
 
 GASVOL = 24465.0
@@ -66,19 +67,20 @@ PAARE = {
     "S2O3": P({"S4O6": 1}, {"S2O3": 2}, 2, 0.08), "SO3": P({"SO4": 1}, {"SO3": 1}, 2, -0.10, 2, 1), "S2": P({"S": 1}, {"S2": 1}, 2, -0.45),
     "O2": P({}, {"H2O2": 1}, 2, 0.70, 2, 0, gas_ox={"O2": 1}), "NO2": P({"NO3": 1}, {"Nit": 1}, 2, 0.84, 2, 1),
     "Oxalat": P({}, {"C2O4": 1}, 2, -0.49, gas_ox={"CO2": 2}), "EtOH": P({"Ac": 1}, {"EtOH": 1}, 4, 0.13, 5, 1), "Glc": P({"Glucs": 1}, {"Glc": 1}, 2, -0.05, 3, 1),
+    "Asc": P({"Dha": 1}, {"Asc": 1}, 2, 0.08),
 }
 # Metall-Ion und Metall (Kürzel des Stücks -> Pulver, das sich abscheidet)
 ABSCHEIDUNG = {"Ag": ("Ag_p", 1, 0.80), "Cu": ("Cu_p", 2, 0.34), "Pb": ("Pb_p", 2, -0.13), "Sn2": ("Sn_p", 2, -0.14), "Ni": ("Ni_p", 2, -0.26), "Co": ("Co_p", 2, -0.28)}
 # Oxidationsmittel -> {Reduktionsmittel: Geschwindigkeit 1/s bei 25 °C}
 OXIDATION = {
-    "MnO4s": {"I2": 3.0, "Br2": 0.4, "Cl2": 0.08, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "Oxalat": 0.012, "NO2": 2.0, "EtOH": 0.03, "S2O3": 2.0, "Glc": 0.04, "FeCN3": 2.0},
-    "MnO4n": {"I2": 1.0, "SO3": 3.0, "S2": 4.0, "Sn4": 3.0, "NO2": 0.5, "EtOH": 0.008, "S2O3": 1.0, "Glc": 0.05, "MnO2": 0.8, "Fe3": 3.0},
-    "CrO4": {"I2": 0.8, "Fe3": 4.0, "SO3": 3.0, "S2": 3.0, "Sn4": 4.0, "EtOH": 0.03, "O2": 1.2, "Oxalat": 0.006, "NO2": 0.4, "S2O3": 1.0, "Br2": 0.02, "Glc": 0.02, "FeCN3": 1.0},
-    "ClO": {"I2": 4.0, "Br2": 0.4, "Fe3": 4.0, "SO3": 4.0, "S2": 4.0, "Sn4": 4.0, "O2": 2.5, "NO2": 0.8, "S2O3": 2.0, "MnO2": 0.8, "CrO4": 0.05, "Glc": 0.02, "FeCN3": 1.0},
-    "Cl2": {"Br2": 4.0, "I2": 5.0, "Fe3": 4.0, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "S2O3": 3.0, "O2": 1.5, "NO2": 1.0, "Glc": 0.02, "FeCN3": 2.0},
-    "Br2": {"I2": 5.0, "Fe3": 2.0, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "S2O3": 4.0, "Glc": 0.01, "FeCN3": 1.0},
-    "I2": {"SO3": 5.0, "S2": 4.0, "Sn4": 4.0},
-    "Fe3": {"I2": 0.6, "S2": 3.0, "SO3": 0.10, "Sn4": 3.0, "S2O3": 0.35},
+    "MnO4s": {"Asc": 4.0, "I2": 3.0, "Br2": 0.4, "Cl2": 0.08, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "Oxalat": 0.012, "NO2": 2.0, "EtOH": 0.03, "S2O3": 2.0, "Glc": 0.04, "FeCN3": 2.0},
+    "MnO4n": {"Asc": 2.0, "I2": 1.0, "SO3": 3.0, "S2": 4.0, "Sn4": 3.0, "NO2": 0.5, "EtOH": 0.008, "S2O3": 1.0, "Glc": 0.05, "MnO2": 0.8, "Fe3": 3.0},
+    "CrO4": {"Asc": 1.5, "I2": 0.8, "Fe3": 4.0, "SO3": 3.0, "S2": 3.0, "Sn4": 4.0, "EtOH": 0.03, "O2": 1.2, "Oxalat": 0.006, "NO2": 0.4, "S2O3": 1.0, "Br2": 0.02, "Glc": 0.02, "FeCN3": 1.0},
+    "ClO": {"Asc": 3.0, "I2": 4.0, "Br2": 0.4, "Fe3": 4.0, "SO3": 4.0, "S2": 4.0, "Sn4": 4.0, "O2": 2.5, "NO2": 0.8, "S2O3": 2.0, "MnO2": 0.8, "CrO4": 0.05, "Glc": 0.02, "FeCN3": 1.0},
+    "Cl2": {"Asc": 4.0, "Br2": 4.0, "I2": 5.0, "Fe3": 4.0, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "S2O3": 3.0, "O2": 1.5, "NO2": 1.0, "Glc": 0.02, "FeCN3": 2.0},
+    "Br2": {"Asc": 4.0, "I2": 5.0, "Fe3": 2.0, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "S2O3": 4.0, "Glc": 0.01, "FeCN3": 1.0},
+    "I2": {"Asc": 4.0, "SO3": 5.0, "S2": 4.0, "Sn4": 4.0},
+    "Fe3": {"Asc": 0.8, "I2": 0.6, "S2": 3.0, "SO3": 0.10, "Sn4": 3.0, "S2O3": 0.35},
     "H2O2": {"Fe3": 1.5, "SO3": 2.0, "S2": 2.0, "Sn4": 2.0, "NO2": 0.5, "CrO4": 0.08, "MnO2": 0.3},
     "MnO2": {"I2": 0.5, "Br2": 0.05, "Cl2": 0.03, "SO3": 0.6, "S2": 0.6, "Oxalat": 0.05, "O2": 0.5, "Sn4": 0.6, "Fe3": 0.4},
     "Nit": {"I2": 1.5, "Fe3": 1.0, "S2": 1.0, "Sn4": 1.0, "S2O3": 0.4},
@@ -99,6 +101,7 @@ RED_TEXT = {
     "I2": "Aus Iodid entsteht braunes Iod.", "Br2": "Aus Bromid entsteht oranges Brom.", "Cl2": "Aus Chlorid entsteht giftiges, gelbgrünes Chlorgas.", "O2": "Sauerstoff perlt auf.",
     "S2": "Aus Sulfid scheidet sich gelblicher Schwefel ab.", "Oxalat": "Oxalat zerfällt zu Kohlenstoffdioxid.", "EtOH": "Ethanol wird zu Essigsäure, das Prinzip des alten Alkoholtests.",
     "CrO4": "In der Lauge entsteht gelbes Chromat.", "MnO2": "Es entsteht brauner Braunstein.",
+    "Asc": "Vitamin C wird dabei verbraucht. So bestimmt man seine Menge, zum Beispiel in Fruchtsaft.",
 }
 
 
@@ -125,7 +128,7 @@ def _verfuegbar(teile, n):
 
 def _saeure(i, sp, v):
     """Verfügbare Säure in mol, auch die an schwache Säuren gebundene."""
-    return sp.H * v + sum(max(i[k] - sp.frei.get(k, 0.0) * v, 0.0) for k in ("Ac", "Cit", "SO4", "SO3", "C2O4", "CrO4")) + 2 * i["PO4"] * (sp.H > 1e-4)
+    return sp.H * v + sum(max(i[k] - sp.frei.get(k, 0.0) * v, 0.0) for k in ("Ac", "Cit", "SO4", "SO3", "C2O4", "CrO4", "For", "Benz", "Asc")) + 2 * i["PO4"] * (sp.H > 1e-4)
 
 
 def verbinde(A, B, ph):
@@ -328,13 +331,17 @@ ALKALI = {"Li_s": ("Li", 0.05, -222, 1, 0.03, 0.12, (1.0, 0.10, 0.16)), "Na_s": 
           "K_s": ("K", 0.30, -196, 1, 0.0002, 0.0075, (0.72, 0.42, 1.0)), "Ca_s": ("Ca", 0.030, -414, 2, 9, 9, (1.0, 0.34, 0.10))}
 
 
+ALKOHOLE = {"EtOH": ("C₂H₅OH", "C₂H₅O⁻"), "MeOH": ("CH₃OH", "CH₃O⁻"), "PrOH": ("C₃H₇OH", "C₃H₇O⁻")}
+
+
 def _alkali(i, dt, sp, v):
     for k, (ion, r, dh, z, ab_flamme, ab_knall, farbe) in ALKALI.items():
         if k not in i.n:
             continue
         nk, wasser = i[k], i["H2O"]
         nass = wasser * 18.07 > 0.25 * i.v_wasser()
-        if not nass and i["EtOH"] <= 0:
+        alkohol = None if nass else max((q for q in ALKOHOLE if i[q] > 0), key=lambda q: i[q], default=None)
+        if not nass and alkohol is None:
             continue
         sauer = 2.2 if sp.H > 0.05 else 1.0
         x = r * (0.12 if not nass else sauer) * (max(nk, 1e-6) / 0.01) ** 0.66 * 0.01 * math.exp(0.02 * (min(i.t, 95) - 22)) * dt
@@ -345,12 +352,13 @@ def _alkali(i, dt, sp, v):
         if nass:
             i.add("H2O", -x * z * 0.0)                    # Wasserverbrauch ist gegenüber der Menge im Glas unbedeutend
         else:
-            i.add("EtOH", -min(x * z, i["EtOH"] * 0.5))
+            i.add(alkohol, -min(x * z, i[alkohol] * 0.5))
         i.waerme(-dh * 1000 * x * 0.8)
         i.gas_frei("H2", x * z / 2)
         sym, name = FEST[k].formel, FEST[k].name
         if not nass:
-            i.melde("ethanolat:" + k, 0.6, f"2 {sym} + 2 C₂H₅OH → 2 C₂H₅O⁻ + 2 {_formel(ion)} + H₂↑", f"{name} reagiert mit Alkohol viel ruhiger als mit Wasser.")
+            i.melde("ethanolat:" + k, 0.6, (f"2 {sym} + 2 {ALKOHOLE[alkohol][0]} → 2 {ALKOHOLE[alkohol][1]} + 2 {_formel(ion)} + H₂↑" if z == 1 else
+                                              f"{sym} + 2 {ALKOHOLE[alkohol][0]} → 2 {ALKOHOLE[alkohol][1]} + {_formel(ion)} + H₂↑"), f"{name} reagiert mit Alkohol viel ruhiger als mit Wasser.")
             continue
         gl = f"2 {sym} + 2 H₂O → 2 {_formel(ion)} + 2 OH⁻ + H₂↑" if z == 1 else f"{sym} + 2 H₂O → Ca(OH)₂ + H₂↑"
         i.melde("alkali:" + k, 0.9, gl, f"{name} reagiert heftig mit Wasser, es entstehen Lauge und Wasserstoff." if z == 1 else "Calcium sprudelt im Wasser, das Kalkwasser wird trüb.")
@@ -381,6 +389,10 @@ MIT_WASSER = {
     "MgS": ({"MgOH2": 1}, {"H2S": 1}, -80, 0.05, "MgS + 2 H₂O → Mg(OH)₂ + H₂S↑", "Magnesiumsulfid zerfällt mit Wasser und setzt giftigen Schwefelwasserstoff frei."),
     "Na2O2": ({"Na": 2, "H2O2": 1}, {}, -126, 0.4, "Na₂O₂ + 2 H₂O → 2 Na⁺ + 2 OH⁻ + H₂O₂", "Natriumperoxid löst sich zu Lauge und Wasserstoffperoxid."),
     "KO2": ({"K": 1, "H2O2": 0.5}, {"O2": 0.5}, -70, 0.5, "2 KO₂ + 2 H₂O → 2 K⁺ + 2 OH⁻ + H₂O₂ + O₂↑", "Kaliumhyperoxid gibt mit Wasser Sauerstoff ab."),
+    "P4O10": ({"PO4": 4}, {}, -377, 0.25, "P₄O₁₀ + 6 H₂O → 4 H₃PO₄", "Phosphoroxid zieht gierig Wasser an und wird zischend zu Phosphorsäure."),
+    "BaO": ({"Ba": 1}, {}, -103, 0.2, "BaO + H₂O → Ba²⁺ + 2 OH⁻", "Bariumoxid löst sich zu Barytwasser."),
+    "Na2O": ({"Na": 2}, {}, -240, 0.4, "Na₂O + H₂O → 2 Na⁺ + 2 OH⁻", "Natriumoxid löst sich unter Zischen zu Natronlauge."),
+    "K2O": ({"K": 2}, {}, -320, 0.4, "K₂O + H₂O → 2 K⁺ + 2 OH⁻", "Kaliumoxid löst sich unter Zischen zu Kalilauge."),
     "Li2O": ({"Li": 2}, {}, -130, 0.3, "Li₂O + H₂O → 2 Li⁺ + 2 OH⁻", "Lithiumoxid löst sich zu Lauge."),
 }
 # Oxid -> (plus, H⁺ je Formeleinheit, Tempo, Gleichung)
@@ -393,6 +405,8 @@ IN_SAEURE = {
     "Fe3O4": ({"Fe2": 1, "Fe3": 2}, 8, 0.002, "Fe₃O₄ + 8 H⁺ → Fe²⁺ + 2 Fe³⁺ + 4 H₂O", "Das schwarze Eisenoxid löst sich langsam."),
     "Cu2O": ({"Cu": 1, "Cu_p": 1}, 2, 0.05, "Cu₂O + 2 H⁺ → Cu²⁺ + Cu↓ + H₂O", "Kupfer(I) zerfällt in Säure zu Kupfer(II) und Kupfer."),
     "Mn2O3": ({"Mn": 1, "MnO2": 1}, 2, 0.01, "Mn₂O₃ + 2 H⁺ → Mn²⁺ + MnO₂↓ + H₂O", "Mangan(III) zerfällt in Mangan(II) und Braunstein."),
+    "NiO": ({"Ni": 1}, 2, 0.02, "NiO + 2 H⁺ → Ni²⁺ + H₂O", "Nickeloxid löst sich langsam, die Lösung wird grün."),
+    "CoO": ({"Co": 1}, 2, 0.03, "CoO + 2 H⁺ → Co²⁺ + H₂O", "Cobaltoxid löst sich, die Lösung wird rosa."),
     "Al2O3": ({"Al": 2}, 6, 0.0004, "Al₂O₃ + 6 H⁺ → 2 Al³⁺ + 3 H₂O", "Aluminiumoxid löst sich nur sehr langsam."),
 }
 IN_LAUGE = {
@@ -426,7 +440,7 @@ def _hydrolyse(i, dt, sp, v, heiss):
         if k in n and i["H2O"] > 1e-4:
             x = i._umsatz(r * (0.3 + 0.7 * min(heiss, 6.0)) * (n[k] + 2e-4) * dt, {k: 1}, plus, dh, 0.95)
             if x > 0:
-                w = 1 if k in ("CaO", "Li2O") else 2 if k != "Al2S3" else 6
+                w = 1 if k in ("CaO", "Li2O", "BaO", "Na2O", "K2O") else 6 if k in ("Al2S3", "P4O10") else 2
                 i.add("H2O", -min(w * x, i["H2O"] * 0.5))
                 for g, z in gas.items():
                     i.gas_frei(g, z * x)
@@ -498,15 +512,19 @@ def _schwefelsaeure(i, dt):
     if i["H2SO4"] < 0.5 * i["H2O"] or i["H2SO4"] < 1e-5:
         return
     heiss = math.exp(0.045 * (min(i.t, 220) - 22))
-    if "Glc_s" in n:                                      # Zucker verkohlt erst zögernd, dann immer schneller
+    for zucker, kohle, wasser in (("Glc_s", 6, 6), ("Sac_s", 12, 11)):   # Zucker verkohlt erst zögernd, dann immer schneller
+        if zucker not in n:
+            continue
         i.uhr["kohle"] = i.uhr.get("kohle", 0.0) + dt * heiss
-        x = i._umsatz(0.16 * n["Glc_s"] * min(1.0, i.uhr["kohle"] / 14.0) ** 2 * min(heiss, 5) * dt, {"Glc_s": 1}, {"C_p": 6, "H2O": 6}, -160, 0.9)
+        x = i._umsatz(0.16 * n[zucker] * min(1.0, i.uhr["kohle"] / 14.0) ** 2 * min(heiss, 5) * dt, {zucker: 1}, {"C_p": kohle, "H2O": wasser}, -160 * kohle / 6, 0.9)
         if x > 1e-9:
-            i.dampf["H2O"] = i.dampf.get("H2O", 0.0) + min(3.0 * x, i["H2O"] * 0.5)
-            i.add("H2O", -min(3.0 * x, i["H2O"] * 0.5))
-            i.ereignisse.append(("kohle", x * 180.2 * 11.5, {}))
-            i.gas_frei("SO2", 0.03 * x)
-            i.melde("kohle", 0.2 + x / dt * 500, "C₆H₁₂O₆ → 6 C + 6 H₂O (mit konz. H₂SO₄)", "Die Säure entzieht dem Zucker Wasser. Übrig bleibt eine poröse schwarze Säule aus Kohlenstoff, die der Dampf aufbläht.")
+            weg = min(0.5 * wasser * x, i["H2O"] * 0.5)
+            i.dampf["H2O"] = i.dampf.get("H2O", 0.0) + weg
+            i.add("H2O", -weg)
+            i.ereignisse.append(("kohle", x * FEST[zucker].M * 11.5, {}))
+            i.gas_frei("SO2", 0.005 * kohle * x)
+            i.melde("kohle", 0.2 + x / dt * 500, f"{FEST[zucker].formel} → {kohle} C + {wasser} H₂O (mit konz. H₂SO₄)",
+                    "Die Säure entzieht dem Zucker Wasser. Übrig bleibt eine poröse schwarze Säule aus Kohlenstoff, die der Dampf aufbläht.")
     for k in ("CuSO4H", "CuSO4k"):
         if k in n:
             x = i._umsatz(0.05 * n[k] * heiss * dt, {k: 1}, {"CuSO4w": 1, "H2O": 5}, 0, 0.8)
@@ -643,17 +661,17 @@ def _besondere(i, dt, sp, v, heiss, ruehr):
             i.melde("seife", 0.4, "Fett + 3 NaOH → 3 Seife + Glycerin", "Heiße Lauge verseift das Öl. Seife und Glycerin entstehen, die Mischung wird trüb und schäumt.")
     # Iodkristalle lösen sich: wenig in Wasser, gut mit Iodid, in Alkohol und Benzin
     if "I2_s" in n:
-        aufnahme = (0.0013 + 0.8 * i.c("I")) * v + i["EtOH"] * 0.0584 * 0.9 + i["Bzn"] * 0.1465 * 0.06
+        aufnahme = (0.0013 + 0.8 * i.c("I")) * v + sum(i[k] * MISCHBAR[k] for k in ("EtOH", "MeOH", "PrOH", "Aceton") if k in MISCHBAR) / 1000 * 0.9 + _unpolar(i) / 1000 * 0.06
         x = min(n["I2_s"], max(0.0, aufnahme - i["I2"])) * (1 - math.exp(-0.15 * ruehr * dt))
         if x > 1e-10:
             i.add("I2_s", -x)
             i.add("I2", x)
             i.melde("iodloest", 0.3, "I₂ (fest) ⇌ I₂ (gelöst)", "Iod löst sich in Wasser kaum, mit Kaliumiodid, Alkohol oder Benzin aber gut.")
-    if i["Bzn"] > 0 and (i["I2"] > 0 or i["Br2"] > 0):
+    if (i["I2"] > 0 or i["Br2"] > 0) and _unpolar(i) > 0:
         i.uhr["ausschuetteln"] = min(1.0, i.uhr.get("ausschuetteln", 0.0) + dt * (0.01 + 1.3 * i.ruehren))
         if i.uhr["ausschuetteln"] > 0.3:
-            i.melde("extraktion", 0.4, "I₂ (Wasser) ⇌ I₂ (Benzin)" if i["I2"] > i["Br2"] else "Br₂ (Wasser) ⇌ Br₂ (Benzin)",
-                    "Das Halogen löst sich viel besser im Benzin und wandert in die obere Schicht" + (", Iod wird dabei violett." if i["I2"] > i["Br2"] else "."))
+            i.melde("extraktion", 0.4, ("I₂" if i["I2"] > i["Br2"] else "Br₂") + " (Wasser) ⇌ " + ("I₂" if i["I2"] > i["Br2"] else "Br₂") + f" ({_loesungsmittel(i)})",
+                    f"Das Halogen löst sich viel besser in {_loesungsmittel(i)} und wandert in die {'untere' if i.v_schwer() > 0 else 'obere'} Schicht" + (", Iod wird dabei violett." if i["I2"] > i["Br2"] else "."))
     # Glycerin und Permanganat entzünden sich von selbst
     if "KMnO4" in n and not i.halt and i["Glyc"] > 2e-3 and i["Glyc"] * 73 > 3 * i["H2O"] * 18:
         i.uhr["glyc"] = i.uhr.get("glyc", 0.0) + dt * math.exp(0.05 * (min(i.t, 200) - 22)) / 14.0
@@ -669,9 +687,25 @@ def _besondere(i, dt, sp, v, heiss, ruehr):
                 i.melde("glycbrand", 1.0, "14 KMnO₄ + 4 C₃H₅(OH)₃ → 7 K₂CO₃ + 7 Mn₂O₃ + 5 CO₂↑ + 16 H₂O↑", "Das Gemisch entzündet sich ganz ohne Streichholz und brennt mit violetter Flamme.")
 
 
+def _unpolar(i):
+    """ml Lösungsmittel, die sich nicht mit Wasser mischen (ohne Speiseöl)."""
+    return i.v_oel() - i["Oel"] * OBEN["Oel"] + i.v_schwer()
+
+
+def _loesungsmittel(i):
+    k = max((k for k in i.n if (k in OBEN or k in UNTEN) and k != "Oel"), key=lambda q: i[q], default="Bzn")
+    return "Benzin" if k == "Bzn" else TEILCHEN[k].name
+
+
 def nass(i, dt):
     """Alle Reaktionen mit Flüssigkeit."""
     n = i.n
+    if "I2_s" in n and i.v_wasser() < 0.05 and _unpolar(i) > 0.4:   # Iod in reinem Lösungsmittel
+        x = min(n["I2_s"], max(0.0, _unpolar(i) / 1000 * 0.06 - i["I2"])) * (1 - math.exp(-0.15 * (1 + 2 * i.ruehren) * dt))
+        if x > 1e-10:
+            i.add("I2_s", -x)
+            i.add("I2", x)
+            i.melde("iodloest", 0.3, "I₂ (fest) ⇌ I₂ (gelöst)", f"Iod löst sich in {_loesungsmittel(i)} mit violetter Farbe.")
     if len(n) < 2 and "H2SO4" not in n:
         return
     _schwefelsaeure(i, dt)
@@ -847,7 +881,7 @@ def _im_gemisch(n):
 def trocken(i, dt):
     """Verbrennen, Zersetzen und Reaktionen zwischen Feststoffen."""
     n = i.n
-    fluessig = i.v_wasser() > 0.4 or i.v_oel() > 0.4
+    fluessig = i.volumen() > 0.4
     if fluessig:
         if i.brand:
             i.brand.clear()
@@ -870,7 +904,7 @@ def trocken(i, dt):
         i.melde("sublimation", 0.4, "I₂ (fest) → I₂ (Gas)", "Iod geht ohne zu schmelzen in violetten Dampf über und schlägt sich kalt wieder als Kristalle nieder.")
     if not any(k in FEST for k in n):
         return
-    if i.halt or _brandgemisch(n) or n.keys() & ALKALIMETALL and n.keys() & {"S_p", "I2_s"}:
+    if i.halt or _brandgemisch(n) or n.keys() & ALKALIMETALL and n.keys() & ({"S_p", "I2_s"} | HALOGENIERT):
         i.brand.clear()                                   # gesperrt: auch Erhitzen und Zünden bringen nichts in Gang
         return
     o2 = sauerstoff(i)
@@ -930,11 +964,12 @@ def gasraum(i, dt):
     k = i.kopf
     n = i.n
     raum = max(i.luftraum, 5.0)
-    if i["EtOH"] > 1e-4 or i["Bzn"] > 1e-4:               # Dämpfe brennbarer Flüssigkeiten
-        for s, gas, p in (("EtOH", "EtOHg", 0.058 * min(1.0, 1.6 * i["EtOH"] / max(i["EtOH"] + i["H2O"] + i["Glyc"], 1e-9))), ("Bzn", "Bzng", 0.046 if i["Bzn"] > 0 else 0.0)):
-            if i[s] > 1e-4 and i.feuer <= 0:
-                ziel = min(0.6, p * math.exp(0.05 * (min(i.t, 80) - 20)))
-                k[gas] = k.get(gas, 0.0) + (ziel - k.get(gas, 0.0)) * min(1.0, dt * 0.3)
+    for s, (gas, p) in DAEMPFE.items():                   # Dämpfe brennbarer Flüssigkeiten
+        if n.get(s, 0.0) > 1e-4 and i.feuer <= 0:
+            if s in MISCHBAR:
+                p *= min(1.0, 1.6 * n[s] / sum(x for q, x in n.items() if q in MISCHBAR and q != "H2SO4"))
+            ziel = min(0.6, p * math.exp(0.05 * (min(i.t, 80) - 20)))
+            k[gas] = k.get(gas, 0.0) + (ziel - k.get(gas, 0.0)) * min(1.0, dt * 0.3)
     if not k:
         return
     o2 = sauerstoff(i)
@@ -956,7 +991,7 @@ def gasraum(i, dt):
         k["SO2"] -= x
         i.add("S", 3 * x * raum / GASVOL)
         i.melde("claus", 0.5, "2 H₂S + SO₂ → 3 S↓ + 2 H₂O", "Die beiden giftigen Gase bilden gelben Schwefel, so entschwefelt man Erdgas.")
-    if i.v_wasser() > 0.4 or i.v_oel() > 0.4:
+    if i.volumen() > 0.4:
         return
     red = [(g, k[g]) for g in ("H2", "CO") if k.get(g, 0) > 0.05]
     for g, anteil in red:                                 # heiße Oxide werden vom Gas reduziert
@@ -987,6 +1022,7 @@ def gasraum(i, dt):
 
 # ====================================================================== Feuer auf Flüssigkeiten
 # Stoff -> (Flammpunkt, Selbstentzündung, kJ/mol, ml je mol, Luftanteil der Flamme, Ruß, Gleichung, Text)
+DAEMPFE = {"EtOH": ("EtOHg", 0.058), "Bzn": ("Bzng", 0.046)}      # Flüssigkeit -> Dampf, Anteil in der Luft bei 20 °C
 BRENNSTOFF = {
     "Bzn": (-4, 230, 4817, 146.5, 0.0, 0.8, "C₇H₁₆ + 11 O₂ → 7 CO₂ + 8 H₂O", "Benzin brennt hoch, gelb und rußend. Seine Dämpfe sind schwerer als Luft und zünden auch ein Stück entfernt."),
     "Oel": (230, 345, 34800, 956.0, 0.0, 0.6, "Fett + O₂ → CO₂ + H₂O", "Das überhitzte Öl brennt: ein Fettbrand. Niemals mit Wasser löschen, sondern den Deckel auflegen."),
@@ -998,15 +1034,16 @@ BRENNSTOFF = {
 def brennbar(i, t=None):
     """Obenauf liegender Brennstoff, der bei dieser Temperatur entzündbar ist, sonst None."""
     t = i.t if t is None else t
-    for k in ("Bzn", "Oel", "EtOH", "Glyc"):
+    da = [k for k in BRENNSTOFF if k in i.n]
+    for k in sorted(da, key=lambda q: q in MISCHBAR):     # obere Schicht zuerst
         if i[k] * BRENNSTOFF[k][3] < 0.15:
             continue
         flamm = BRENNSTOFF[k][0]
-        if k in ("EtOH", "Glyc"):
+        if k in MISCHBAR:
             if i.v_oel() > 0.3:
                 continue
             masse = i[k] * TEILCHEN[k].M
-            w = masse / max(sum(i[q] * TEILCHEN[q].M for q in ("H2O", "EtOH", "Glyc", "H2SO4")), 1e-9)
+            w = masse / max(sum(x * TEILCHEN[q].M for q, x in i.n.items() if q in MISCHBAR), 1e-9)
             if w < (0.33 if i.feuer <= 0 else 0.22):
                 continue
             flamm += (1 - w) * 25
@@ -1037,22 +1074,23 @@ def feuer(i, dt):
                 i.gemeldet.discard("flamme_erstickt")
         return
     flamm, _selbst, dh, molvol, luft, russ, gl, tx = BRENNSTOFF[k]
-    i.feuer = min(1.0, i.feuer + dt * (1.4 if k == "Bzn" else 0.8))
-    ml = 0.010 * i.flaeche * i.feuer * (1.5 if k == "Bzn" else 1.0) * dt * min(2.5, o2 / 0.21)
+    wild = k in OBEN and k != "Oel"
+    i.feuer = min(1.0, i.feuer + dt * (1.4 if wild else 0.8))
+    ml = 0.010 * i.flaeche * i.feuer * (1.5 if wild else 1.0) * dt * min(2.5, o2 / 0.21)
     x = min(i[k], ml / molvol + 1e-7)
     i.add(k, -x)
-    grenze = 380.0 if k in ("Oel", "Glyc") else i.siedetemperatur() - 1 if k == "EtOH" else 95.0
+    grenze = 380.0 if k in ("Oel", "Glyc") else i.siedetemperatur() - 1 if k == "EtOH" else SIEDE[k][0] - 3 if k in SIEDE else 95.0
     if i.t < grenze:
         i.t = min(grenze, i.t + x * dh * 1000 * 0.05 / i.kapazitaet())
     farbe = (1.0, 0.6, 0.25, 0.0)
-    if k in ("EtOH", "Glyc"):                             # gelöste Salze färben die Flamme
+    if k in MISCHBAR:                                     # gelöste Salze färben die Flamme
         best = max(((i[q] * (3 if q == "Na" else 1), q) for q in FLAMMEN if i[q] > 1e-5), default=None)
         salz = max(((n_, q) for s, n_ in i.n.items() if s in FEST for q in FEST[s].ionen if q in FLAMMEN), default=None)
         q = best[1] if best else salz[1] if salz else None
         if q:
             farbe = (*FLAMMEN[q][0], 0.9)
     gross = math.sqrt(max(i.flaeche, 1.0) / 20.0)
-    i.lohe = [(5.0 + 5.0 * i.feuer) * min(1.8, 0.55 + 0.45 * gross) * (1.35 if k == "Bzn" else 1.0), luft, farbe, i.feuer]
+    i.lohe = [(5.0 + 5.0 * i.feuer) * min(1.8, 0.55 + 0.45 * gross) * (1.35 if wild else 1.0), luft, farbe, i.feuer]
     if russ and k != "EtOH":
         i.ereignisse.append(("russ", russ * i.feuer, {}))
     i.melde("feuer:" + k, 0.9, gl, tx)
@@ -1079,7 +1117,7 @@ def zuenden(i, t_funke=800.0):
         for q, _a in gase:
             if not rein:
                 k.pop(q, None)
-        k["CO2"] = min(0.3, k.get("CO2", 0.0) + (um if g in ("C2H2", "EtOHg", "Bzng", "CO") else 0.0))
+        k["CO2"] = min(0.3, k.get("CO2", 0.0) + (um if g not in ("H2", "H2S") else 0.0))
         i.ereignisse.append(("gasknall", 0.12 if rein else min(1.0, 0.15 + kj / 2.2), dict(gas=g, rein=rein, kj=kj, o2=o2, titel=gl)))
         aus.append("gas:" + g)
     # Flüssigkeit
@@ -1088,7 +1126,7 @@ def zuenden(i, t_funke=800.0):
         i.feuer = 0.1
         aus.append("feuer:" + b)
     # Feststoffe
-    if i.v_wasser() <= 0.4 and i.v_oel() <= 0.4:
+    if i.volumen() <= 0.4:
         if ("Mg_s" in i.n or "Mg_p" in i.n and "Mg_p" not in _im_gemisch(i.n)) and i.brennt <= 0 and t_funke > 620:
             i.brennt = 1.0
             aus.append("Mg")
@@ -1170,7 +1208,7 @@ SPERREN = {q.key: q for q in (
     Sperre("peroxid", "Wasserstoffperoxid mit organischem Stoff",
            "Oft passiert zuerst nichts, dann kann die Reaktion plötzlich heftig werden. Außerdem können instabile Stoffe entstehen. Deshalb ist sie gesperrt.",
            "Explosionsgefahr und Verätzungen. Nie mischen, nie erhitzen und nie in geschlossenen Gefäßen aufbewahren."),
-    Sperre("alkali", "Alkalimetall mit Schwefel oder Iod",
+    Sperre("alkali", "Alkalimetall mit Schwefel, Iod oder Chlorkohlenwasserstoff",
            "Lithium, Natrium, Kalium und Calcium können mit diesen Stoffen schlagartig und sehr heiß reagieren. Das Programm stellt diese Reaktion deshalb nicht nach.",
            "Brand- und Verpuffungsgefahr. Nie zusammenbringen, verreiben oder erhitzen. Metallbrände nie mit Wasser löschen."),
     Sperre("brandgemisch", "Oxidationsmittel mit brennbarem Stoff",
@@ -1179,16 +1217,22 @@ SPERREN = {q.key: q for q in (
     Sperre("oxidloesung", "Oxidierende Lösung mit organischem Stoff",
            "Was entsteht und wie schnell, hängt stark von Konzentration, Temperatur und Säuregehalt ab. Das Programm kann den Verlauf nicht verlässlich berechnen, "
            "deshalb ist die Reaktion gesperrt.", "Das Gemisch kann sich erhitzen, spritzen oder reizende Gase abgeben. Nicht erwärmen, nicht verschließen, Reste nicht eintrocknen lassen.", False),
+    Sperre("acetylen", "Acetylen mit Silber- oder Kupfersalz",
+           "Aus Acetylen und manchen Metallsalzen können sehr empfindliche Stoffe entstehen, die schon bei leichter Berührung heftig zerfallen. Deshalb ist die Reaktion gesperrt.",
+           "Explosionsgefahr. Acetylen nie mit Silber, Kupfer oder deren Salzen zusammenbringen, auch nicht in Leitungen und Armaturen.", False),
 )}
 SALZ_OXID = {"KMnO4", "K2Cr2O7", "K2CrO4", "NH4Cr", "KNO3", "NaNO3", "PbNO3s", "CuNO3", "AgNO3s", "ZnNO3", "BaNO3", "CaNO3", "NaNO2", "KNO2", "MnO2", "Na2O2", "KO2"}
 BRENNEND = {"S_p", "C_p", "Fe_p", "Al_p", "Zn_p", "Mg_p", "Mg_s", "Cu_p", "Na_s", "K_s", "Li_s", "Ca_s"}
 BRENNFLUESSIG = {"EtOH", "Glyc", "Bzn", "Oel", "EtAc"}
+BRENNFEST = {"Glc_s", "CitH3", "Lum_s"}   # organische Feststoffe
+HALOGENIERT = set()                       # Chloroform und Verwandte
+PEROXIDBILDNER = {"Aceton", "Ether", "PrOH"}   # hier gilt die Peroxid-Sperre auch verdünnt
 ORGANISCH = BRENNFLUESSIG | {"Glc", "Glc_s", "Cit", "CitH3"}
 SCHWACH_ORGANISCH = {"Tensid", "Staerke", "Luminol", "Lum_s"}     # nur in kleinen Mengen und verdünnt im Regal
 CYANID = {"FeCN3", "FeCN4", "SCN", "PB", "Cu2FeCN", "ZnFeCN", "AgFeCN", "AgSCN", "KSCNs"}
 ALKALIMETALL = {"Na_s", "K_s", "Li_s", "Ca_s"}
 # Oxidationsmittel in Lösung -> organische Stoffe, deren Reaktion gerechnet wird oder schon anders gemeldet ist
-LOESUNG_OXID = {"MnO4": {"EtOH", "Glc"}, "CrO4": {"EtOH", "Glc"}, "ClO": {"Glc", "Cit"}, "Cl2aq": {"Glc", "Cit"}, "Br2": {"Glc", "Bzn"}, "Nit": set()}
+LOESUNG_OXID = {"MnO4": {"EtOH", "Glc", "Asc"}, "CrO4": {"EtOH", "Glc", "Asc"}, "ClO": {"Glc", "Cit", "Asc"}, "Cl2aq": {"Glc", "Cit", "Asc"}, "Br2": {"Glc", "Bzn", "Asc"}, "Nit": set()}
 MERKLICH = 2e-5                           # mol
 
 
@@ -1197,7 +1241,7 @@ def _brandgemisch(n):
     da = [o for o in SALZ_OXID if n.get(o, 0.0) > MERKLICH]
     if not da:
         return []
-    stoffe = [k for k in BRENNEND | BRENNFLUESSIG | {"Glc_s", "CitH3", "Lum_s"} if n.get(k, 0.0) > MERKLICH]
+    stoffe = [k for k in BRENNEND | BRENNFLUESSIG | BRENNFEST if n.get(k, 0.0) > MERKLICH]
     return [(o, b) for o in da for b in stoffe if not (
         (o, b) == ("KMnO4", "Glyc") or o in ("Na2O2", "KO2") and b in ALKALIMETALL or any(o in r.minus and b in r.minus for r in REGELN))]
 
@@ -1205,7 +1249,7 @@ def _brandgemisch(n):
 def sperre(i):
     """(Sperre, beteiligte Stoffe) für eine gesperrte Mischung, sonst None."""
     n = {k: x for k, x in i.n.items() if x > MERKLICH}
-    if len(n) < 2:
+    if len(n) < 2 and not i.kopf:
         return None
 
     def treffer(key, *gruppen):
@@ -1230,29 +1274,57 @@ def sperre(i):
     halogen = da & {"I2", "I2_s", "Br2"}
     if halogen and (sp.frei.get("NH3", 0.0) > 0.01 and "NH3" in n or i.kopf.get("NH3g", 0.0) > 0.03):
         return treffer("ammoniak", halogen, da & {"NH3"})
-    if (konz or oxsauer) and (org - ({"Glc", "Glc_s"} if konz and "NO3" not in n else set()) or konz and da & SCHWACH_ORGANISCH):
+    if nass and da & {"Ag", "Cu"} and ("CaC2" in da or i.kopf.get("C2H2", 0.0) > 0.03):
+        return SPERREN["acetylen"], ["Acetylen", *(TEILCHEN[k].name for k in ("Ag", "Cu") if k in da)]
+    if (konz or oxsauer) and (org - ({"Glc", "Glc_s", "Sac", "Sac_s"} if konz and "NO3" not in n else set()) or konz and da & SCHWACH_ORGANISCH):
         return treffer("saeure_organisch", da & ({"H2SO4", "NO3"} if konz else {"NO3"}), org | da & SCHWACH_ORGANISCH)
     salze = da & (SALZ_OXID | {"MnO4", "CrO4", "Nit", "NO3", "H2O2"})
     if konz and salze:
         return treffer("saeure_oxid", {"H2SO4"}, salze)
-    if i.c("H2O2") > 1.0 and (org or sp.frei.get("HAc", 0.0) > 0.1):
+    if i.c("H2O2") > (0.05 if da & PEROXIDBILDNER else 1.0) and (org or sp.frei.get("HAc", 0.0) > 0.1):
         return treffer("peroxid", {"H2O2"}, org or {"Ac"})
     ohne_wasser = not nass or i["H2O"] * 18.07 < 0.3 * v
     if ohne_wasser:
-        if da & ALKALIMETALL and da & {"S_p", "I2_s"}:
-            return treffer("alkali", da & ALKALIMETALL, da & {"S_p", "I2_s"})
+        partner = da & ({"S_p", "I2_s"} | HALOGENIERT)
+        if da & ALKALIMETALL and partner:
+            return treffer("alkali", da & ALKALIMETALL, partner)
         paare = _brandgemisch(n)
         if paare:
             return treffer("brandgemisch", {o for o, _b in paare}, {b for _o, b in paare})
     if nass:
         for ox, gerechnet in LOESUNG_OXID.items():
-            rest = org - gerechnet - {"Glc_s", "CitH3"}
+            rest = org - gerechnet - BRENNFEST
             if ox in n and rest and i.c(ox) > 2e-3 and (ox != "Nit" or sp.ph < 5.5):
                 return treffer("oxidloesung", {ox}, rest)
     return None
 
 
 # ====================================================================== Einschätzung, wenn nichts passiert
+OHNE_REAKTION = set()                     # Stoffe ohne hinterlegte Reaktionen, füllen weitere.py und formel.py
+EDEL = set()                              # Gold und Platin
+
+
+def beurteile_gas(i, art):
+    """Nach dem Einleiten eines Gases ohne sichtbare Reaktion: Was ist mit ihm geschehen?"""
+    name, formel, rho, _f = GASE[art]
+    andere = [k for k, x in i.kopf.items() if x > 0.03 and k != art and k not in ("CO2", "N2", "O2", "He", "Ne", "Ar")]
+    if art in OHNE_REAKTION:
+        return "Keine Reaktion hinterlegt", f"Für {name} kennt das Programm keine Reaktionen. Das heißt nicht, dass der Stoff in echt harmlos ist."
+    if andere and art not in ("N2", "He", "Ne", "Ar", "CO2"):
+        return "Keine Reaktion hinterlegt", f"{name} und {GASE[andere[0]][0]} vermischen sich im Gasraum. Eine Reaktion zwischen ihnen ist nicht hinterlegt. Das heißt nicht, dass die Mischung in echt harmlos ist."
+    if rho < 1.0:
+        ort = "Das Gas ist leichter als Luft und steigt aus einem offenen Gefäß schnell heraus."
+    elif rho > 1.35:
+        ort = "Das Gas ist schwerer als Luft und bleibt eine Weile im Gefäß liegen."
+    else:
+        ort = "Das Gas ist etwa so schwer wie Luft und vermischt sich nach und nach mit ihr."
+    if i.volumen() > 1:
+        ort = f"{name} perlt durch die Flüssigkeit, löst sich darin kaum und sammelt sich darüber. " + ort
+    if art in BRENNGAS:
+        ort += " Es ist brennbar: Mit „Brennender Span“ lässt es sich prüfen."
+    return f"{name} eingeleitet", ort
+
+
 def beurteile(i):
     """(Titel, Text) für eine Mischung, in der gerade nichts abläuft."""
     n = {k for k, x in i.n.items() if x > 1e-8 and k not in ("H2O", "O2aq")}
@@ -1260,13 +1332,30 @@ def beurteile(i):
     zu = sperre(i)
     if zu is not None:
         return "Gesperrt: " + zu[0].titel, f"Warum gesperrt: {zu[0].grund} Warnhinweis: {zu[0].warnung}"
+    def name(k):
+        return TEILCHEN[k].name if k in TEILCHEN else FEST[k].name
+    rein = n - {"H2O", "O2aq"}
+    k = min(rein) if len(rein) == 1 else ""
+    if "H2O" in n and k in OHNE_REAKTION and not k.startswith("x_"):   # Wasser und ein bekanntes Lösungsmittel
+        if k in OBEN or k in UNTEN:
+            return "Zwei Schichten", f"{name(k)} mischt sich nicht mit Wasser und {'schwimmt oben' if k in OBEN else 'sinkt nach unten'}."
+        if k in MISCHBAR:
+            return "Mischt sich", f"{name(k)} und Wasser mischen sich vollständig, reagieren aber nicht miteinander."
+    edel = n & EDEL
+    if edel:
+        return "Keine Reaktion", f"{name(min(edel))} ist ein Edelmetall und bleibt unverändert."
+    ohne = n & OHNE_REAKTION | (n & {"P4O10"} if "H2O" not in n else set())
+    if ohne:
+        schicht = " Die Flüssigkeiten bilden zwei Schichten." if i.v_wasser() > 0.4 and i.v_oel() + i.v_schwer() > 0.4 else ""
+        return "Keine Reaktion hinterlegt", f"Für {', '.join(sorted(map(name, ohne))[:3])} kennt das Programm keine Reaktion mit den anderen Stoffen.{schicht} Das heißt nicht, dass die Mischung in echt harmlos ist."
     if i.v_wasser() > 0.4 and n & (ORGANISCH | SCHWACH_ORGANISCH) and (n & (SALZ_OXID | set(LOESUNG_OXID) | {"H2O2"}) or sp.H > 0.5):
-        if "Bzn" in n and n & {"Br2", "I2"}:
-            return "Zwei Schichten", "Das Benzin schwimmt auf dem Wasser. Beim Schütteln wandert das Halogen in die obere Schicht."
+        if n & {"Br2", "I2"} and _unpolar(i) > 0.3:
+            unten = i.v_schwer() > 0
+            return "Zwei Schichten", f"{_loesungsmittel(i)} {'liegt unter' if unten else 'schwimmt auf'} dem Wasser. Beim Schütteln wandert das Halogen in die {'untere' if unten else 'obere'} Schicht."
         if "Luminol" in n and "H2O2" in n and sp.OH > 1e-3:
             return "Es fehlt ein Katalysator", "Luminol und Wasserstoffperoxid leuchten erst mit einem Katalysator, zum Beispiel rotem Blutlaugensalz."
         return "Keine rasche Reaktion", "Bei Raumtemperatur ist kurzfristig nichts zu sehen. Langsame Veränderungen über Stunden berechnet das Programm nicht."
-    if i.v_wasser() <= 0.4 and i.v_oel() <= 0.4:
+    if i.volumen() <= 0.4:
         kann = [r for r in REGELN if all(k in i.n for k in r.minus) and i.t < r.T]
         kann.sort(key=lambda r: (-len(r.minus), r.T))
         if "Mg_s" in n or "Mg_p" in n:
@@ -1289,7 +1378,7 @@ def beurteile(i):
             return "Keine Reaktion", f"{metall.name} ist edler als {TEILCHEN[ion].name.split('(')[0].replace('-Ionen', '')} und kann es nicht verdrängen."
         return "Keine Reaktion", f"{metall.name} und diese Lösung reagieren bei {i.t:.0f} °C nicht merklich miteinander."
     fest = [FEST[k].name for k in n if k in FEST and i.n[k] * FEST[k].M > 0.02]
-    if i.v_oel() > 0.4 and i.v_wasser() > 0.4 and not fest:
+    if i.v_oel() + i.v_schwer() > 0.4 and i.v_wasser() > 0.4 and not fest:
         return "Zwei Schichten", "Die Flüssigkeiten mischen sich nicht und reagieren nicht miteinander."
     if fest:
         return "Keine weitere Reaktion", f"Ungelöst am Boden: {fest[0]}."

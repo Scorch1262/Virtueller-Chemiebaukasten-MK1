@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication, QDoubleSpinBox, QFrame, QGridLayout,
 
 from . import thema as T
 from .chemie import Inhalt
-from .stoffe import CHEMIKALIEN, FEST, chemikalie_portion, einheit
+from .stoffe import CHEMIKALIEN, FEST, GASE, chemikalie_portion, einheit
 
 MIME = "application/x-chemielabor"
 _farben = {}
@@ -18,14 +18,17 @@ def stoff_farbe(key):
     """Farbe der Chemikalie im Regal (sRGB) und ob sie fest ist."""
     if key not in _farben:
         c = CHEMIKALIEN[key]
-        if c.art == "fest":
+        if c.art == "gas":
+            f = np.exp(-np.array(GASE[next(iter(c.teile))][3]) * 5.0) * np.array([0.80, 0.86, 0.92])
+            _farben[key] = (QColor.fromRgbF(*[float(x) for x in f]), False)
+        elif c.art == "fest":
             _farben[key] = (QColor.fromRgbF(*FEST[next(iter(c.teile))].farbe), True)
         else:
             i = Inhalt()
             i.zugeben(chemikalie_portion(key, 10 if c.art != "tropfen" else 1))
             if c.art == "tropfen":
                 i.zugeben(chemikalie_portion("wasser", 25))
-            f = np.exp(-np.array(i.farbe()) * 1.6) * 0.92 + 0.03
+            f = np.exp(-np.array(i.gussfarbe()) * 1.6) * 0.92 + 0.03
             if i["Oel"] > 0:
                 f = np.array([0.95, 0.80, 0.25])
             _farben[key] = (QColor.fromRgbF(*[float(min(x, 1.0)) for x in f]), False)
@@ -185,7 +188,14 @@ class StoffZeile(Ziehbar):
         p.setPen(QPen(QColor(T.LINIE2), 1))
         p.setBrush(f)
         m = self.height() / 2
-        if fest:                                          # Häufchen für Festes, Tropfen für Flüssiges
+        if self.c.art == "gas":                           # Wolke für Gase
+            w = QPainterPath()
+            w.setFillRule(Qt.WindingFill)
+            for x, y, q in ((7, m - 1, 9), (12, m - 7, 11), (18, m - 3, 9)):
+                w.addEllipse(QRectF(x, y, q, q))
+            w.addRoundedRect(QRectF(9, m + 1, 16, 7), 3.5, 3.5)
+            w = w.simplified()
+        elif fest:                                        # Häufchen für Festes, Tropfen für Flüssiges
             w = QPainterPath(QPointF(8, m + 7))
             w.quadTo(QPointF(11, m - 9), QPointF(17, m - 8))
             w.quadTo(QPointF(23, m - 9), QPointF(26, m + 7))
@@ -368,8 +378,8 @@ def stoff_fenster(key, rest_ml, eltern):
     """Mengenfenster für eine Chemikalie; rest_ml: freier Platz im Gefäß."""
     c = CHEMIKALIEN[key]
     e = einheit(key)
-    grenze = c.maximum if e == "g" else max(0.1, min(c.maximum, rest_ml))
-    return MengenFenster(c.name, e, min(c.menge, grenze), grenze, c.konz, c.vorgabe if c.konz else None, c.gefahr, eltern=eltern)
+    grenze = c.maximum if c.art in ("fest", "gas") else max(0.1, min(c.maximum, rest_ml))
+    return MengenFenster(c.name, e, min(c.menge, grenze), grenze, c.konz, c.vorgabe if c.konz else None, c.gefahr, "Einleiten" if c.art == "gas" else "Zugeben", eltern=eltern)
 
 
 class Diagramm(QWidget):

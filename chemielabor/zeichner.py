@@ -1002,17 +1002,17 @@ class Zeichner:
             self.fbo.depth_mask = False
             c.blend_func = c.ONE, c.ONE_MINUS_SRC_ALPHA
             box = self._feld(glas, gef, VP)
+            if gef is not None and any(b[0] < box[2] and b[2] > box[0] and b[1] < box[3] and b[3] > box[1] for b in gezeichnet):
+                c.copy_framebuffer(self.szene, self.fbo)  # was schon dahinter steht, scheint durch die Flüssigkeit
+                self.fbo.use()
             c.enable(c.CULL_FACE)
             c.cull_face = "front"
             self._glas(glas, gef)
             if gef is not None:
-                if any(b[0] < box[2] and b[2] > box[0] and b[1] < box[3] and b[3] > box[1] for b in gezeichnet):
-                    c.copy_framebuffer(self.szene, self.fbo)
-                    self.fbo.use()
                 self._fluessigkeit(labor, *gef, VP, VPi, auge, W, H)
             c.cull_face = "back"
             c.enable(c.CULL_FACE)
-            self._glas(glas, gef)
+            self._glas(glas, gef, True)
             if bild is not None:
                 g, M, sicht = bild
                 c.disable(c.CULL_FACE)
@@ -1091,17 +1091,23 @@ class Zeichner:
         q = q[:, :2] / np.maximum(q[:, 3:4], 0.1)
         return (*q.min(0), *q.max(0))
 
-    def _glas_werte(self, M, k, ebene=(0, 1, 0, -1e9)):
+    def _glas_werte(self, M, k, ebene=(0, 1, 0, -1e9), nassbis=(0, 1, 0, -1e9)):
         self.setze(self.p_glas, uM=f4(M), uTon=tuple(float(x) for x in k.get("ton", (0, 0, 0, 0))), uNebel=float(k.get("nebel", 0)), uNass=float(k.get("nass", 0)),
-                   uSpiegel=float(k.get("spiegel", 0)), uMilch=float(k.get("milch", 0)), uSicht=float(k.get("sicht", 1)), uGlut=float(k.get("glut", 0)), uEbene=ebene)
+                   uSpiegel=float(k.get("spiegel", 0)), uMilch=float(k.get("milch", 0)), uSicht=float(k.get("sicht", 1)), uGlut=float(k.get("glut", 0)), uEbene=ebene, uNassbis=nassbis)
 
-    def _glas(self, glas, gef):
+    def _glas(self, glas, gef, vorn=False):
         ebene = (0.0, 1.0, 0.0, -1e9)
         if gef is not None and gef[0].inhalt.spiegel > 0.01:
             o = gef[0].oben_lokal()
             ebene = (*[float(x) for x in o], float(gef[0].typ.form.hoehe(max(gef[0].inhalt.volumen(), 8.0)) + 0.4))
+        nassbis = trocken = (0.0, 1.0, 0.0, -1e9)
+        if vorn and gef is not None and gef[0].inhalt.spiegel < 0.01:
+            i, o = gef[0].inhalt, gef[0].oben_lokal()
+            v = i.volumen() + i.v_stuecke() if i.volumen() > 0.3 else i.v_fest_fein()
+            if v > 0.3:
+                nassbis = (*[float(x) for x in o], float(gef[0].typ.form.pegel(min(v, gef[0].typ.form.voll), o)))
         for netz, M, k in glas:
-            self._glas_werte(M, k, ebene)
+            self._glas_werte(M, k, ebene, nassbis if nassbis is not trocken and np.allclose(M, gef[1]) else trocken)
             self.netz(netz).glas().render()
 
     def _punkte(self, liste):
@@ -1118,16 +1124,17 @@ class Zeichner:
         o = g.oben_lokal() if g.hand is None or True else np.array([0, 1.0, 0])
         v = i.volumen()
         vs = i.v_stuecke()
-        vw, vo = i.v_wasser(), i.v_oel()
+        vw, vo, vu = i.v_wasser(), i.v_oel(), i.v_schwer()
         satz_ml = i.v_fest_fein() * (1 - i.schwebe) if v > 0.5 else i.v_fest_fein()
         voll = form.voll
         p = lambda ml: form.pegel(min(ml, voll), o)       # noqa: E731
         unten = p(0.0) - 0.01
         h_satz = p(satz_ml) if satz_ml > 0.004 else unten
         nass = v > 0.05
-        h_w = p(vw + vs + satz_ml * 0.35) if vw > 0.05 else (p(vs + satz_ml * 0.35) if vo > 0.05 else unten)
+        h_u = p(vu + vs + satz_ml * 0.35) if vu > 0.05 else unten - 1.0
+        h_w = p(vw + vu + vs + satz_ml * 0.35) if vw > 0.05 else h_u if vu > 0.05 else (p(vs + satz_ml * 0.35) if vo > 0.05 else unten)
         if i.emulsion > 0.4:
-            h_w = p(v + vs)
+            h_w, h_u = p(v + vs), unten - 1.0
         h_o = p(v + vs + satz_ml * 0.35) if nass else unten
         h_s = p(min(v + vs + b.schaum, voll * 0.999)) if b.schaum > 0.5 else h_o
         if not nass and satz_ml <= 0.004 and b.schaum < 0.1:
@@ -1168,7 +1175,7 @@ class Zeichner:
         glitzer = max([FEST[k].glitzer for k in i.n if k in FEST and FEST[k].form != "stueck"] or [0.0])
         self.setze(self.p_fl, uM=f4(M), uMi=f4(np.linalg.inv(M)), uVPi=f4(VPi), uSchritte=self.schritte, uSzene=0, uTiefe=1, uProfil=2, uFeld=3, uY0=float(form.y0), uY1=float(form.y1), uR=float(form.rmax),
                    uFeldH=float(getattr(st, "H", 1.0)), uOben=tuple(float(x) for x in o), uLagen=(float(h_satz), float(h_w), float(max(h_o, h_w)), float(max(h_s, h_o, h_w))),
-                   uWelle=float(b.welle), uWirbel=float(b.wirbel), uTrueb=float(tr), uEmulsion=float(i.emulsion if vo > 0.05 else 0), uLeucht=float(i.leuchten), uSiede=float(i.siedet), uGasNebel=float(nebel),
+                   uWelle=float(b.welle), uWirbel=float(b.wirbel), uTrueb=float(tr), uEmulsion=float(i.emulsion if vo + vu > 0.05 else 0), uSchwer=float(h_u), uSchwerF=i.schwerfarbe(), uLeucht=float(i.leuchten), uSiede=float(i.siedet), uGasNebel=float(nebel),
                    uSicht=float(sicht), uGlitzer=float(glitzer), uTruebF=linear(ft), uSatzF=linear(ft), uOel=i.oelfarbe(), uSatzGlut=float(min(1.0, i.glut)), uSchaumF=linear(b.schaum_farbe), uGasF=tuple(float(x) for x in gasf), uSkal=float(skal))
         c.enable(c.CULL_FACE)
         c.cull_face = "back"
