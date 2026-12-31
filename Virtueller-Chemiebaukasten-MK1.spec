@@ -3,7 +3,7 @@ import os
 import sys
 
 sys.path.insert(0, SPECPATH)
-from chemielabor import APP_NAME, __version__
+from chemiebaukasten import APP_NAME, DATEI_NAME, __version__
 
 version = None
 if sys.platform == "win32":
@@ -13,28 +13,28 @@ if sys.platform == "win32":
     version = VSVersionInfo(
         ffi=FixedFileInfo(filevers=z, prodvers=z, mask=0x3F, flags=0, OS=0x40004, fileType=1, subtype=0),
         kids=[StringFileInfo([StringTable("040704B0", [
-            StringStruct("FileDescription", "Chemie-Labor-MK1 – virtuelles Chemielabor in 3D"),
+            StringStruct("FileDescription", APP_NAME),
             StringStruct("FileVersion", __version__), StringStruct("ProductName", APP_NAME),
-            StringStruct("ProductVersion", __version__), StringStruct("OriginalFilename", APP_NAME + ".exe")])]),
+            StringStruct("ProductVersion", __version__), StringStruct("OriginalFilename", DATEI_NAME + ".exe")])]),
             VarFileInfo([VarStruct("Translation", [0x407, 1200])])])
 
 a = Analysis(
-    ["Chemie-Labor-MK1.py"],
+    ["Virtueller-Chemiebaukasten-MK1.py"],
     pathex=[SPECPATH],
     datas=[("assets", "assets"), ("LIZENZEN.md", "."), ("lizenzen", "lizenzen")],
-    hiddenimports=["chemielabor.selbsttest", "moderngl", "moderngl.mgl", "_moderngl"],
+    hiddenimports=["chemiebaukasten.selbsttest", "moderngl", "moderngl.mgl", "_moderngl"],
     excludes=["tkinter", "matplotlib", "PIL", "scipy", "pytest", "IPython", "glcontext"],
 )
 pyz = PYZ(a.pure)
 if sys.platform == "darwin":
-    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=APP_NAME, console=False, upx=False)
-    ordner = COLLECT(exe, a.binaries, a.datas, name=APP_NAME, upx=False)
-    app = BUNDLE(ordner, name=APP_NAME + ".app", icon=os.path.join("assets", "icon.icns"), version=__version__,
-                 bundle_identifier="de.chemielabor.mk1",
+    exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name=DATEI_NAME, console=False, upx=False)
+    ordner = COLLECT(exe, a.binaries, a.datas, name=DATEI_NAME, upx=False)
+    app = BUNDLE(ordner, name=DATEI_NAME + ".app", icon=os.path.join("assets", "icon.icns"), version=__version__,
+                 bundle_identifier="de.chemiebaukasten.mk1",
                  info_plist={"CFBundleDisplayName": APP_NAME, "CFBundleShortVersionString": __version__,
                              "CFBundleVersion": __version__, "NSHighResolutionCapable": True,
                              "LSMinimumSystemVersion": "14.0", "NSRequiresAquaSystemAppearance": False,
                              "LSApplicationCategoryType": "public.app-category.education"})
 else:
-    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=APP_NAME, console=False, upx=False,
+    exe = EXE(pyz, a.scripts, a.binaries, a.datas, [], name=DATEI_NAME, console=False, upx=False,
               icon=os.path.join("assets", "icon.ico") if sys.platform == "win32" else None, version=version)

@@ -84,11 +84,11 @@ def symbole():
 
 
 def vorschau():
-    from chemielabor.geraete import TYPEN
-    from chemielabor.labor import Labor
-    from chemielabor.netz import drehe
-    from chemielabor.stoffe import chemikalie_portion
-    from chemielabor.zeichner import Kamera, Zeichner
+    from chemiebaukasten.geraete import TYPEN
+    from chemiebaukasten.labor import Labor
+    from chemiebaukasten.netz import drehe
+    from chemiebaukasten.stoffe import chemikalie_portion
+    from chemiebaukasten.zeichner import Kamera, Zeichner
     fl = QOffscreenSurface()
     fl.create()
     ko = QOpenGLContext()

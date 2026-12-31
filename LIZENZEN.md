@@ -1,6 +1,6 @@
 # Lizenzen
 
-Chemie-Labor-MK1 enthält in der exe und in der Mac-App diese freien Bibliotheken. Die Lizenztexte liegen im Ordner `lizenzen/`.
+Virtueller Chemiebaukasten MK1 enthält in der exe und in der Mac-App diese freien Bibliotheken. Die Lizenztexte liegen im Ordner `lizenzen/`.
 
 | Bibliothek | Lizenz | Text | Quellcode |
 |---|---|---|---|

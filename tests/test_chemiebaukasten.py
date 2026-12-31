@@ -10,14 +10,14 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from chemielabor import netz as nz  # noqa: E402
-from chemielabor.chemie import Inhalt, siedepunkt  # noqa: E402
-from chemielabor.geraete import TYPEN  # noqa: E402
-from chemielabor import reaktionen as rk  # noqa: E402
-from chemielabor import formel as fo  # noqa: E402
-from chemielabor.labor import Gasprobe, Labor, Schuetteln, umfuellen, zugabe  # noqa: E402
-from chemielabor.stoffe import CHEMIKALIEN, FEST, GRUPPEN, TEILCHEN, chemikalie_portion  # noqa: E402
-from chemielabor.versuche import VERSUCHE, Spieler  # noqa: E402
+from chemiebaukasten import netz as nz  # noqa: E402
+from chemiebaukasten.chemie import Inhalt, siedepunkt  # noqa: E402
+from chemiebaukasten.geraete import TYPEN  # noqa: E402
+from chemiebaukasten import reaktionen as rk  # noqa: E402
+from chemiebaukasten import formel as fo  # noqa: E402
+from chemiebaukasten.labor import Gasprobe, Labor, Schuetteln, umfuellen, zugabe  # noqa: E402
+from chemiebaukasten.stoffe import CHEMIKALIEN, FEST, GRUPPEN, TEILCHEN, chemikalie_portion  # noqa: E402
+from chemiebaukasten.versuche import VERSUCHE, Spieler  # noqa: E402
 
 REGAL = dict(CHEMIKALIEN)                  # Stoffe im Regal, ohne die später über Formeln angelegten
 
@@ -541,7 +541,7 @@ class Formeln(unittest.TestCase):
         for _ in range(400):
             l.schritt(1 / 30)
         d = json.loads(json.dumps(l.als_dict()))
-        code = ("import sys, json; sys.path.insert(0, sys.argv[1]); from chemielabor.labor import Labor; from chemielabor.formel import EIGENE; l = Labor(); l.aus_dict(json.load(sys.stdin)); "
+        code = ("import sys, json; sys.path.insert(0, sys.argv[1]); from chemiebaukasten.labor import Labor; from chemiebaukasten.formel import EIGENE; l = Labor(); l.aus_dict(json.load(sys.stdin)); "
                 "print(json.dumps([l.als_dict()['geraete'], len(EIGENE)]))")
         import subprocess
         aus = subprocess.run([sys.executable, "-c", code, os.path.dirname(os.path.dirname(os.path.abspath(__file__)))], input=json.dumps(d), capture_output=True, text=True, encoding="utf-8", check=True)
@@ -551,6 +551,47 @@ class Formeln(unittest.TestCase):
         # kaputte Angaben dürfen das Laden nicht verhindern
         Labor().aus_dict({**d, "stoffe": [{"salz": "Quatsch"}, {"formel": 5}, {}, {"formel": "NaCl", "farbe": "rot"}, {"formel": "NaCl", "dichte": "x"}]})
         Labor().aus_dict({**d, "stoffe": "kaputt"})
+
+
+class Umzug(unittest.TestCase):
+    """Übernahme der Daten aus der Zeit, als das Programm Chemie-Labor-MK1 hieß."""
+
+    def test_uebernahme(self):
+        try:
+            from PySide6.QtCore import QCoreApplication, QSettings, QStandardPaths
+        except ImportError:
+            self.skipTest("PySide6 fehlt")
+        import shutil
+        import tempfile
+        from chemiebaukasten import umzug
+        QStandardPaths.setTestModeEnabled(True)
+        QSettings.setDefaultFormat(QSettings.IniFormat)
+        o = tempfile.mkdtemp()
+        QSettings.setPath(QSettings.IniFormat, QSettings.UserScope, o)
+        alt_name, alt_firma = umzug.ALT_NAME, umzug.ALT_FIRMA
+        QCoreApplication.setOrganizationName("Umzugstest-Neu")
+        QCoreApplication.setApplicationName("Programm-Neu")
+        umzug.ALT_FIRMA, umzug.ALT_NAME = "Umzugstest-Alt", "Programm-Alt"
+        ziel = QStandardPaths.writableLocation(QStandardPaths.AppDataLocation)
+        wurzel = os.path.dirname(os.path.dirname(ziel))
+        quelle = os.path.join(wurzel, "Umzugstest-Alt", "Programm-Alt")
+        alt = QSettings(QSettings.IniFormat, QSettings.UserScope, "Umzugstest-Alt", "Programm-Alt")
+        alt.setValue("qualitaet", "hoch")
+        alt.sync()
+        try:
+            os.makedirs(quelle, exist_ok=True)
+            with open(os.path.join(quelle, "letzter_stand.labor"), "w", encoding="utf-8") as f:
+                f.write("{}")
+            self.assertEqual(umzug.uebernehmen(), ["qualitaet", "letzter_stand.labor"])
+            self.assertEqual(QSettings().value("qualitaet"), "hoch")
+            self.assertTrue(os.path.isfile(os.path.join(ziel, "letzter_stand.labor")))
+            self.assertEqual(umzug.uebernehmen(), [])        # nur einmal
+        finally:
+            umzug.ALT_NAME, umzug.ALT_FIRMA = alt_name, alt_firma
+            for n in ("Umzugstest-Alt", "Umzugstest-Neu"):
+                shutil.rmtree(os.path.join(wurzel, n), ignore_errors=True)
+            shutil.rmtree(o, ignore_errors=True)
+            QStandardPaths.setTestModeEnabled(False)
 
 
 class Geometrie(unittest.TestCase):

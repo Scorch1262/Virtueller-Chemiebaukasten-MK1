@@ -10,7 +10,7 @@ from . import thema as T
 from .chemie import Inhalt
 from .stoffe import CHEMIKALIEN, FEST, GASE, chemikalie_portion, einheit
 
-MIME = "application/x-chemielabor"
+MIME = "application/x-chemiebaukasten"
 _farben = {}
 
 

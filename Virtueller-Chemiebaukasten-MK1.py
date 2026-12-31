@@ -1,6 +1,6 @@
-"""Startdatei von Chemie-Labor-MK1.
+"""Startdatei von Virtueller Chemiebaukasten MK1.
 
-Aufruf:  Chemie-Labor-MK1 [Datei.labor] [--software] [--selbsttest [Protokolldatei]]"""
+Aufruf:  Virtueller-Chemiebaukasten-MK1 [Datei.labor] [--software] [--selbsttest [Protokolldatei]]"""
 import os
 import sys
 
@@ -29,7 +29,7 @@ def main():
     if "--software" in sys.argv:
         os.environ["QT_OPENGL"] = "software"
     if "--selbsttest" in sys.argv:
-        from chemielabor.selbsttest import laufen
+        from chemiebaukasten.selbsttest import laufen
         i = sys.argv.index("--selbsttest")
         return laufen(sys.argv[i + 1] if len(sys.argv) > i + 1 else None)
 
@@ -37,22 +37,24 @@ def main():
     from PySide6.QtGui import QSurfaceFormat
     from PySide6.QtWidgets import QApplication
 
-    from chemielabor import APP_NAME, __version__
-    from chemielabor.ansicht3d import oberflaechenformat
-    from chemielabor.fenster import Hauptfenster, dunkle_titelleiste
-    from chemielabor.thema import QSS
+    from chemiebaukasten import DATEI_NAME, __version__
+    from chemiebaukasten.ansicht3d import oberflaechenformat
+    from chemiebaukasten.fenster import Hauptfenster, dunkle_titelleiste
+    from chemiebaukasten.thema import QSS
+    from chemiebaukasten.umzug import uebernehmen
 
     if "--software" in sys.argv:
         QCoreApplication.setAttribute(Qt.AA_UseSoftwareOpenGL)
     if sys.platform == "win32":
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ChemieLabor.MK1")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Chemiebaukasten.MK1")
     QSurfaceFormat.setDefaultFormat(oberflaechenformat())
-    QCoreApplication.setOrganizationName("Chemie-Labor")
-    QCoreApplication.setApplicationName(APP_NAME)
+    QCoreApplication.setOrganizationName("Virtueller-Chemiebaukasten")
+    QCoreApplication.setApplicationName(DATEI_NAME)
     QCoreApplication.setApplicationVersion(__version__)
     QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
     app = QApplication(sys.argv)
+    uebernehmen()
     fehler_mitschreiben(QStandardPaths.writableLocation(QStandardPaths.AppDataLocation))
     app.setStyle("Fusion")
     if hasattr(app.styleHints(), "setColorScheme"):

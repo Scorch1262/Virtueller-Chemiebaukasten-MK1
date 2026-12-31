@@ -2,9 +2,9 @@
 REM Baut die exe auf dem eigenen Windows-PC (alternativ zu GitHub Actions). Braucht Python 3.11, 3.12 oder 3.13.
 cd /d "%~dp0"
 python -m pip install -r requirements.txt pyinstaller==6.22.3 || goto :fehler
-python -m PyInstaller --noconfirm --clean Chemie-Labor-MK1.spec || goto :fehler
+python -m PyInstaller --noconfirm --clean Virtueller-Chemiebaukasten-MK1.spec || goto :fehler
 echo.
-echo Fertig: dist\Chemie-Labor-MK1.exe
+echo Fertig: dist\Virtueller-Chemiebaukasten-MK1.exe
 pause
 exit /b 0
 :fehler

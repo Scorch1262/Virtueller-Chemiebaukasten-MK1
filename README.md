@@ -1,6 +1,6 @@
-# Chemie-Labor-MK1 · v1.3.0
+# Virtueller Chemiebaukasten MK1 · v1.3.1
 
-Virtuelles Chemielabor in 3D als lokales Programm für Windows (eine einzelne exe) und Mac mit Apple-Chip, keine Web-App.
+Virtueller Chemiebaukasten in 3D als lokales Programm für Windows (eine einzelne exe) und Mac mit Apple-Chip, keine Web-App.
 Aus Glasgeräten einen Aufbau zusammenstecken, Chemikalien zugeben und zusehen, was passiert: Flüssigkeiten ziehen Schlieren,
 Niederschläge sinken ab, Gase perlen, Kristalle wachsen, Dampf kondensiert im Kühler. Alles läuft offline, es werden keine
 Daten übertragen.
@@ -165,9 +165,9 @@ Fehlt eine Mischung in dieser Tabelle, heißt das nicht, dass sie in echt ungef�
 
 Den ganzen Inhalt dieses Ordners in ein Repository legen, auch den versteckten Ordner `.github` (im Finder mit ⌘+Umschalt+Punkt
 sichtbar machen). Jeder Push auf `main` baut die exe und die Mac-App, testet beide und legt für jede neue Versionsnummer ein
-Release mit drei ZIP-Dateien an: Windows, Mac und Offline-Build-Kit. Die Version steht in `chemielabor/__init__.py`.
+Release mit drei ZIP-Dateien an: Windows, Mac und Offline-Build-Kit. Die Version steht in `chemiebaukasten/__init__.py`.
 
-- **Windows:** ZIP entpacken, `Chemie-Labor-MK1.exe` starten. Weil die exe nicht signiert ist, fragt Windows eventuell nach:
+- **Windows:** ZIP entpacken, `Virtueller-Chemiebaukasten-MK1.exe` starten. Weil die exe nicht signiert ist, fragt Windows eventuell nach:
   „Weitere Informationen“ › „Trotzdem ausführen“.
 - **Mac (Apple-Chip, ab macOS 14):** Beim ersten Start Rechtsklick auf die App › „Öffnen“. Lässt macOS das nicht zu, unter
   Systemeinstellungen › Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken.
@@ -185,9 +185,9 @@ Eine Grafikkarte mit OpenGL 3.3. Läuft das Bild zu langsam, senkt das Programm 
 ## Ordner
 
 ```
-Chemie-Labor-MK1.py       Startdatei
-Chemie-Labor-MK1.spec     Bauplan für exe und Mac-App
-chemielabor/              Programm
+Virtueller-Chemiebaukasten-MK1.py     Startdatei
+Virtueller-Chemiebaukasten-MK1.spec   Bauplan für exe und Mac-App
+chemiebaukasten/          Programm
   stoffe.py                 Stoffdaten und Chemikalienregal
   weitere.py                zusätzliche Lösungsmittel, Gase und Feststoffe
   formel.py, formelfeld.py  Formeln lesen, Stoffe finden, eigene Stoffe
@@ -200,6 +200,7 @@ chemielabor/              Programm
   zeichner.py, schattierung.py   3D-Darstellung (OpenGL)
   ansicht3d.py, fenster.py, bausteine.py, thema.py   Oberfläche
   selbsttest.py             Prüfung der fertigen exe und App
+  umzug.py                  übernimmt Einstellungen aus der Zeit vor der Umbenennung
 assets/                   Symbol und Vorschaubilder
 docs/                     Bilder für dieses README
 offline_build_kit/        Bauen ohne Internet

@@ -38,7 +38,8 @@ QFrame#karte {{ background: {KARTE}; border: 1px solid {LINIE}; border-radius: 7
 QFrame#popup {{ background: {KARTE2}; border: 1px solid {AMBER}; border-radius: 8px; }}
 QFrame#kopf {{ background: {KARTE}; border: none; border-bottom: 1px solid {LINIE}; }}
 QFrame#fuss {{ background: {KARTE}; border: none; border-top: 1px solid {LINIE}; }}
-QLabel#marke {{ color: {AMBER}; font-size: 13pt; font-weight: 800; letter-spacing: 2px; }}
+QLabel#marke {{ color: {AMBER}; font-size: 11.5pt; font-weight: 800; letter-spacing: 1.6px; }}
+QLabel#markeoben {{ color: {AMBER}; font-size: 6.5pt; font-weight: 700; letter-spacing: 3px; }}
 QLabel#kicker {{ color: {GEDAEMPFT}; font-size: 7.5pt; font-weight: 700; letter-spacing: 1.6px; }}
 QLabel#titel {{ font-size: 11.5pt; font-weight: 700; }}
 QLabel#gedaempft {{ color: {GEDAEMPFT}; }}

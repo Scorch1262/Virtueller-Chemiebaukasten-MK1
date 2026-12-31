@@ -1,0 +1,158 @@
+name: Windows-exe und Mac-App bauen
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Pakete installieren
+        run: python -m pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Version lesen
+        id: v
+        shell: bash
+        run: echo "nr=$(python -c 'from chemiebaukasten import __version__; print(__version__)')" >> "$GITHUB_OUTPUT"
+
+      - name: Tests
+        run: python -m unittest discover -s tests -v
+
+      - name: exe bauen
+        run: python -m PyInstaller --noconfirm --clean Virtueller-Chemiebaukasten-MK1.spec
+
+      - name: Fertige exe prüfen
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/Virtueller-Chemiebaukasten-MK1.exe" -ArgumentList "--selbsttest", "selbsttest.log" -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); Write-Error "Selbsttest hängt"; exit 1 }
+          if (Test-Path selbsttest.log) { Get-Content selbsttest.log -Encoding utf8 }
+          if ($p.ExitCode -ne 0) { Write-Error "Selbsttest fehlgeschlagen"; exit 1 }
+
+      - name: 3D-Bild ohne Grafikkarte prüfen (nur zur Information)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/Virtueller-Chemiebaukasten-MK1.exe" -ArgumentList "--software", "--selbsttest", "software.log" -PassThru
+          if (-not $p.WaitForExit(600000)) { $p.Kill() }
+          if (Test-Path software.log) { Get-Content software.log -Encoding utf8 }
+          exit $p.ExitCode
+
+      - name: ZIP packen
+        shell: pwsh
+        run: |
+          $n = "Virtueller-Chemiebaukasten-MK1-v${{ steps.v.outputs.nr }}-Windows"
+          New-Item -ItemType Directory -Force "paket/$n" | Out-Null
+          Copy-Item dist/Virtueller-Chemiebaukasten-MK1.exe, README.md, LIZENZEN.md "paket/$n/"
+          Copy-Item lizenzen "paket/$n/lizenzen" -Recurse
+          Copy-Item docs "paket/$n/docs" -Recurse
+          Compress-Archive -Path "paket/$n" -DestinationPath "$n.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Virtueller-Chemiebaukasten-MK1-Windows
+          path: Virtueller-Chemiebaukasten-MK1-v${{ steps.v.outputs.nr }}-Windows.zip
+          if-no-files-found: error
+
+  mac:
+    # macos-latest läuft auf Apple-Chips (arm64), die App damit auf M1 und neuer
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: arm64
+          cache: pip
+
+      - name: Pakete installieren
+        run: python -m pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Version lesen
+        id: v
+        run: echo "nr=$(python -c 'from chemiebaukasten import __version__; print(__version__)')" >> "$GITHUB_OUTPUT"
+
+      - name: App bauen
+        run: python -m PyInstaller --noconfirm --clean Virtueller-Chemiebaukasten-MK1.spec
+
+      - name: App signieren und Signatur prüfen
+        run: |
+          codesign --force --deep --sign - dist/Virtueller-Chemiebaukasten-MK1.app
+          codesign --verify --deep --strict --verbose=1 dist/Virtueller-Chemiebaukasten-MK1.app
+          art="$(file dist/Virtueller-Chemiebaukasten-MK1.app/Contents/MacOS/Virtueller-Chemiebaukasten-MK1)"
+          echo "$art"
+          case "$art" in *arm64*) ;; *) echo "Die App ist nicht für Apple-Chips gebaut"; exit 1 ;; esac
+
+      - name: Fertige App prüfen
+        timeout-minutes: 12
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          r=0
+          dist/Virtueller-Chemiebaukasten-MK1.app/Contents/MacOS/Virtueller-Chemiebaukasten-MK1 --selbsttest "$PWD/selbsttest.log" > /dev/null || r=$?
+          cat selbsttest.log
+          exit $r
+
+      - name: ZIP packen
+        run: |
+          n="Virtueller-Chemiebaukasten-MK1-v${{ steps.v.outputs.nr }}-Mac-Apple-Chip"
+          mkdir -p "paket/$n"
+          ditto dist/Virtueller-Chemiebaukasten-MK1.app "paket/$n/Virtueller-Chemiebaukasten-MK1.app"
+          cp README.md LIZENZEN.md "paket/$n/"
+          cp -R docs lizenzen "paket/$n/"
+          ditto -c -k --sequesterRsrc --keepParent "paket/$n" "$n.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Virtueller-Chemiebaukasten-MK1-Mac
+          path: Virtueller-Chemiebaukasten-MK1-v${{ steps.v.outputs.nr }}-Mac-Apple-Chip.zip
+          if-no-files-found: error
+
+  release:
+    # Ein Release je Versionsnummer. Scheitert nur einer der beiden Builds, kommt das andere Programm trotzdem heraus.
+    needs: [windows, mac]
+    if: ${{ !cancelled() && (needs.windows.result == 'success' || needs.mac.result == 'success') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: fertig
+          merge-multiple: true
+
+      - name: Release anlegen oder fehlende Datei nachreichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' chemiebaukasten/__init__.py)"
+          t="v$v"
+          zip -qr "fertig/Virtueller-Chemiebaukasten-MK1-v$v-Offline-Build-Kit.zip" offline_build_kit
+          if gh release view "$t" >/dev/null 2>&1; then
+            da="$(gh release view "$t" --json assets --jq '.assets[].name')"
+            for f in fertig/*.zip; do
+              if grep -qxF "$(basename "$f")" <<< "$da"; then
+                echo "$(basename "$f") gibt es im Release $t schon - für ein neues die Versionsnummer in chemiebaukasten/__init__.py erhöhen."
+              else
+                gh release upload "$t" "$f"
+              fi
+            done
+          else
+            gh release create "$t" fertig/*.zip --title "Virtueller Chemiebaukasten MK1 $t" --target "$GITHUB_SHA" --generate-notes \
+              --notes "Windows: ZIP entpacken und Virtueller-Chemiebaukasten-MK1.exe starten. Mac (Apple-Chip, ab macOS 14): beim ersten Start Rechtsklick auf die App und „Öffnen“ wählen."
+          fi

@@ -23,7 +23,7 @@ def projekt_holen(ziel):
         sage("Projekt: " + eltern)
         shutil.copytree(eltern, ziel, ignore=lambda o, n: [x for x in n if x in NICHT])
         return ziel
-    zips = [z for o in (KIT, eltern) for z in glob.glob(os.path.join(o, "[Cc]hemie-[Ll]abor*.zip"))
+    zips = [z for o in (KIT, eltern) for z in glob.glob(os.path.join(o, PROGRAMM + "*.zip"))
             if not re.search(r"-(windows|mac-apple-chip|offline-build-kit)\.zip$", z.lower())]
     if not zips:
         abbruch("Das Projekt wurde nicht gefunden.", "Entweder den ganzen Projektordner mit dem Kit darin kopieren",
@@ -74,7 +74,7 @@ def main():
     if os.path.exists(protokoll):
         os.remove(protokoll)
     projekt = projekt_holen(os.path.join(arbeit, "projekt"))
-    with open(os.path.join(projekt, "chemielabor", "__init__.py"), encoding="utf-8") as f:
+    with open(os.path.join(projekt, "chemiebaukasten", "__init__.py"), encoding="utf-8") as f:
         version = re.search(r'__version__ = "([^"]+)"', f.read()).group(1)
     sage("Version: " + version)
 

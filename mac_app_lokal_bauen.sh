@@ -10,6 +10,6 @@ fi
 PY="$(command -v python3.12 || command -v python3.13 || command -v python3.11 || command -v python3)"
 "$PY" -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt pyinstaller==6.22.3
-.venv/bin/python -m PyInstaller --noconfirm --clean Chemie-Labor-MK1.spec
+.venv/bin/python -m PyInstaller --noconfirm --clean Virtueller-Chemiebaukasten-MK1.spec
 echo
-echo "Fertig: dist/Chemie-Labor-MK1.app"
+echo "Fertig: dist/Virtueller-Chemiebaukasten-MK1.app"

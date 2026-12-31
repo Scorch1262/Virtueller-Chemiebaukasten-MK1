@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.3.1
+
+- Das Projekt heißt jetzt „Virtueller Chemiebaukasten MK1“ (vorher Chemie-Labor-MK1), auch exe, Mac-App, ZIP-Dateien und Ordner
+- Einstellungen und der letzte Stand werden beim ersten Start übernommen, gespeicherte `.labor`-Dateien öffnen sich weiterhin
+
 ## 1.3.0
 
 - Stoffe lassen sich über ihre Formel hinzufügen (zum Beispiel H2O): Knopf „+ Formel“, Strg+F oder das Feld unter „Chemikalien“

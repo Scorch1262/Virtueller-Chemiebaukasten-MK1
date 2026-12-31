@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-title Chemie-Labor-MK1 - Schritt 2
+title Virtueller Chemiebaukasten MK1 - Schritt 2
 cd /d "%~dp0"
 call "skripte\python_suchen.cmd"
 if not defined PYCMD goto :keinpython

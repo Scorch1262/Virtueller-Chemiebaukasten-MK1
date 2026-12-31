@@ -1,5 +1,5 @@
 #!/bin/bash
-# Schritt 4 - auf dem Mac (ohne Internet): baut Chemie-Labor-MK1.app. Vorher einmal Schritt 1 mit Internet ausfuehren.
+# Schritt 4 - auf dem Mac (ohne Internet): baut Virtueller-Chemiebaukasten-MK1.app. Vorher einmal Schritt 1 mit Internet ausfuehren.
 # Aufruf:  bash 4_mac_app_bauen.sh
 if [ -z "$BASH_VERSION" ]; then exec /bin/bash "$0" "$@"; fi
 cd "$(dirname "$0")" || exit 1

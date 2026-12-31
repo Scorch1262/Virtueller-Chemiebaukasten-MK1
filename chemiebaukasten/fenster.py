@@ -152,8 +152,14 @@ class Hauptfenster(QMainWindow):
         z = QHBoxLayout(k)
         z.setContentsMargins(11, 8, 11, 8)
         z.setSpacing(7)
-        m = QLabel("CHEMIE-LABOR")
-        m.setObjectName("marke")
+        m = QWidget()                                     # Name zweizeilig, damit die Knöpfe Platz haben
+        mv = QVBoxLayout(m)
+        mv.setContentsMargins(0, 0, 0, 0)
+        mv.setSpacing(0)
+        for text, art in (("VIRTUELLER", "markeoben"), ("CHEMIEBAUKASTEN", "marke")):
+            q = QLabel(text)
+            q.setObjectName(art)
+            mv.addWidget(q)
         v = QLabel(f"MK1 · v{__version__}")
         v.setObjectName("version")
         self.kopfleiste = k
@@ -201,8 +207,9 @@ class Hauptfenster(QMainWindow):
         b.setMenu(me)
         a_wisch = me.addAction("Aufwischen", self.aufwischen)
         a_bild = me.addAction("Bild speichern …", self.bild_speichern)
+        a_licht = me.addAction("Raumlicht an/aus (L)", self.b_licht.click)
         # Bei schmalem Fenster verschwinden diese Teile der Reihe nach aus der Kopfzeile, die Knöpfe stehen dann im Menü
-        self.kopf_schmal = [(l_raffer, None), (b_bild, a_bild), (v, None), (b_wisch, a_wisch)]
+        self.kopf_schmal = [(l_raffer, None), (b_bild, a_bild), (v, None), (b_wisch, a_wisch), (self.b_licht, a_licht)]
         a = me.addAction("Schilder in der 3D-Ansicht")
         a.setCheckable(True)
         a.setChecked(True)
@@ -1142,7 +1149,7 @@ class Hauptfenster(QMainWindow):
         return QSettings().value("ordner", QStandardPaths.writableLocation(QStandardPaths.DocumentsLocation))
 
     def speichern(self):
-        p, _ = QFileDialog.getSaveFileName(self, "Aufbau speichern", os.path.join(self._dokumente(), "Versuch.labor"), "Chemie-Labor (*.labor)")
+        p, _ = QFileDialog.getSaveFileName(self, "Aufbau speichern", os.path.join(self._dokumente(), "Versuch.labor"), "Chemiebaukasten (*.labor)")
         if not p:
             return
         try:
@@ -1159,7 +1166,7 @@ class Hauptfenster(QMainWindow):
         return {"programm": APP_NAME, "version": __version__, "kamera": [list(map(float, k.ziel)), k.abstand, k.gier, k.nick], **self.labor.als_dict()}
 
     def oeffnen(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Aufbau öffnen", self._dokumente(), "Chemie-Labor (*.labor);;Alle Dateien (*)")
+        p, _ = QFileDialog.getOpenFileName(self, "Aufbau öffnen", self._dokumente(), "Chemiebaukasten (*.labor);;Alle Dateien (*)")
         if p:
             self.lade_datei(p)
 
@@ -1268,7 +1275,7 @@ class Hauptfenster(QMainWindow):
                      + "</table>").exec()
 
     def info(self):
-        self._dialog("Über dieses Programm", f"<h3>{APP_NAME} · v{__version__}</h3><p>Virtuelles Chemielabor. Alles wird auf diesem Rechner berechnet, es werden keine Daten übertragen.</p>"
+        self._dialog("Über dieses Programm", f"<h3>{APP_NAME} · v{__version__}</h3><p>Glasgeräte, Chemikalien und Reaktionen in 3D. Alles wird auf diesem Rechner berechnet, es werden keine Daten übertragen.</p>"
                      f"<p style='color:{T.AMBER}'>Die Rechnung ist vereinfacht und dient der Veranschaulichung. Sie ist keine Anleitung für echte Versuche: Mengen, Gefahren und Schutzmaßnahmen gehören dort zu einer Fachkraft.</p>"
                      "<p>Sprengstoffe, Kampfstoffe und Drogen sind nicht enthalten. Gefährliche Mischungen, deren Reaktion gesperrt ist, erklärt das Programm mit Begründung und Warnhinweis.</p>"
                      f"<p style='color:{T.GEDAEMPFT}'>Qt 6 / PySide6 (LGPL 3) · NumPy (BSD) · ModernGL (MIT)<br>Grafik: {self.sicht.zeichner.info['GL_RENDERER'] if self.sicht.zeichner else 'keine'}</p>").exec()

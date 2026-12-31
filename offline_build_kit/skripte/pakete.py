@@ -2,8 +2,8 @@
 import os
 import sys
 
-KIT_VERSION = "1.0.0"
-PROGRAMM = "Chemie-Labor-MK1"
+KIT_VERSION = "1.0.1"
+PROGRAMM = "Virtueller-Chemiebaukasten-MK1"
 KIT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PY_VERSIONEN = ("3.11", "3.12", "3.13")
 SYSTEM = os.environ.get("KIT_SYSTEM") or ("mac" if sys.platform == "darwin" else "windows")   # KIT_SYSTEM nur zum Testen
@@ -39,10 +39,10 @@ def arbeitsordner():
     """Ordner fuer Venv und Build. Auf dem Mac ausserhalb des Kits: iCloud haengt sonst Zusatzdaten an die Dateien, und
     die App laesst sich nicht signieren. Unter Windows weicht das Kit nur bei sehr langen Pfaden aus (Grenze 260 Zeichen)."""
     if SYSTEM == "mac":
-        return os.path.join(os.path.expanduser("~"), "Library", "Caches", "ChemieLaborKit")
+        return os.path.join(os.path.expanduser("~"), "Library", "Caches", "ChemiebaukastenKit")
     o = os.path.join(KIT, "arbeit")
     if os.name == "nt" and len(o) > 90:
-        o = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "ChemieLaborKit")
+        o = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "ChemiebaukastenKit")
     return o
 
 

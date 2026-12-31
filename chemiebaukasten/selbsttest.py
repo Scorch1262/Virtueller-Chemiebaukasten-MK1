@@ -9,7 +9,7 @@ import traceback
 def pruefen(schreibe):
     import numpy as np
 
-    from . import APP_NAME, __version__
+    from . import APP_NAME, DATEI_NAME, __version__
     from .chemie import Inhalt
     from .labor import Labor
     from .stoffe import chemikalie_portion
@@ -112,8 +112,8 @@ def pruefen(schreibe):
     soll("Lizenztexte liegen bei", os.path.isfile(os.path.join(T.datenordner(), "LIZENZEN.md")) and os.path.isfile(os.path.join(T.datenordner(), "lizenzen", "LGPL-3.0.txt")))
     if QApplication.instance() is None:
         QSurfaceFormat.setDefaultFormat(oberflaechenformat())
-        QCoreApplication.setOrganizationName("Chemie-Labor-Selbsttest")
-        QCoreApplication.setApplicationName(APP_NAME)
+        QCoreApplication.setOrganizationName("Chemiebaukasten-Selbsttest")
+        QCoreApplication.setApplicationName(DATEI_NAME)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setStyle("Fusion")
     app.setStyleSheet(T.QSS)
@@ -180,7 +180,7 @@ def laufen(datei=None):
             with open(pfad, "w", encoding="utf-8") as f:
                 f.write("\n".join(zeilen) + "\n")
     if pfad is None and sys.stdout is None:
-        pfad = os.path.join(tempfile.gettempdir(), "chemielabor_selbsttest.log")
+        pfad = os.path.join(tempfile.gettempdir(), "chemiebaukasten_selbsttest.log")
     try:
         code = 1 if pruefen(schreibe) else 0
     except Exception:

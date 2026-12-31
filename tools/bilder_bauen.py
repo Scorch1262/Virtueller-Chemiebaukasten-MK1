@@ -11,18 +11,18 @@ from PySide6.QtWidgets import QApplication, QWidget
 
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HIER)
-from chemielabor.ansicht3d import oberflaechenformat  # noqa: E402
-from chemielabor.fenster import Hauptfenster  # noqa: E402
-from chemielabor.labor import Labor  # noqa: E402
-from chemielabor.thema import QSS  # noqa: E402
-from chemielabor.versuche import NACH_KEY, Spieler  # noqa: E402
-from chemielabor.zeichner import Kamera  # noqa: E402
+from chemiebaukasten.ansicht3d import oberflaechenformat  # noqa: E402
+from chemiebaukasten.fenster import Hauptfenster  # noqa: E402
+from chemiebaukasten.labor import Labor  # noqa: E402
+from chemiebaukasten.thema import QSS  # noqa: E402
+from chemiebaukasten.versuche import NACH_KEY, Spieler  # noqa: E402
+from chemiebaukasten.zeichner import Kamera  # noqa: E402
 
 AUS = os.path.join(HIER, "docs")
 os.makedirs(AUS, exist_ok=True)
 QSurfaceFormat.setDefaultFormat(oberflaechenformat())
 QLocale.setDefault(QLocale(QLocale.German, QLocale.Germany))
-QCoreApplication.setOrganizationName("Chemie-Labor-Bilder")
+QCoreApplication.setOrganizationName("Chemiebaukasten-Bilder")
 QCoreApplication.setApplicationName("Bilder")
 app = QApplication(sys.argv[:1])
 app.setStyle("Fusion")
@@ -130,7 +130,7 @@ h, b, e, st, sch = l.geraete
 h.x, h.z, e.x, e.z, st.x, st.z = -10, 0, 9, 7, 7, -8
 st.werte["hoehe"] = 34.0
 l.verbinden(b, h, 0)
-from chemielabor.stoffe import CHEMIKALIEN, chemikalie_portion  # noqa: E402
+from chemiebaukasten.stoffe import CHEMIKALIEN, chemikalie_portion  # noqa: E402
 b.inhalt.zugeben(chemikalie_portion("cuso4l", 140, 0.5))
 e.inhalt.zugeben(chemikalie_portion("wasser", 90))
 e.inhalt.zugeben(chemikalie_portion("fecl3l", 12, 0.1))
@@ -162,8 +162,8 @@ s.flug(((-2, 8, 0), 84, 0.0, 0.24))
 warte(1.5)
 foto("gesperrt.png")
 # 3c. Stoffe über die Formel
-from chemielabor.formel import suche  # noqa: E402
-from chemielabor.labor import Schuetteln, zugabe  # noqa: E402
+from chemiebaukasten.formel import suche  # noqa: E402
+from chemiebaukasten.labor import Schuetteln, zugabe  # noqa: E402
 f.neu()
 l = s.labor
 a, b, c = l.neu("becher250", -17, 2), l.neu("erlen250", 0, 0), l.neu("becher250", 17, 2)
@@ -204,8 +204,8 @@ for i, x in enumerate(B):
     W.paste(x, ((i % 3) * 488, (i // 3) * 368))
 W.save(os.path.join(AUS, "versuche.png"), optimize=True)
 # 5. Übersicht freier Reaktionen
-from chemielabor import reaktionen  # noqa: E402
-from chemielabor.stoffe import FEST  # noqa: E402
+from chemiebaukasten import reaktionen  # noqa: E402
+from chemiebaukasten.stoffe import FEST  # noqa: E402
 
 
 def frei(gefaesse, sek, zuende=None, danach=0.0, halt=None):
@@ -257,7 +257,7 @@ l = Labor()
 a, b = l.neu("becher250", -13, 0), l.neu("becher250", 4, 0)
 a.inhalt.zugeben(chemikalie_portion("cuso4l", 150, 0.5))
 b.inhalt.zugeben(chemikalie_portion("naoh", 90, 1.0))
-from chemielabor.labor import umfuellen  # noqa: E402
+from chemiebaukasten.labor import umfuellen  # noqa: E402
 umfuellen(l, a, b, 80)
 for i in range(150):
     l.schritt(1 / 30)
