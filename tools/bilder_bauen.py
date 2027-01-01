@@ -192,6 +192,57 @@ f.pause_um()
 f.such.clear()
 if "--nur-formel" in sys.argv:
     os._exit(0)
+
+
+# 3d. Gase und Schläuche
+def rein(l, g, *stoffe):
+    from chemiebaukasten.stoffe import FEST
+    for k, m, *c in stoffe:
+        q = chemikalie_portion(k, m, *c)
+        st = next(iter(q))
+        if st in FEST and FEST[st].form == "stueck":
+            l.stuecke_einwerfen(g, st, q[st])
+        else:
+            l.einbringen(g, q)
+
+
+f.neu()
+l = s.labor
+a, b, c = l.neu("becher250", -17, 2), l.neu("erlen250", 0, 0), l.neu("becher250", 17, 2)
+l.lagen()
+rein(l, a, ("naclo", 60), ("hcl", 50, 3.0))
+rein(l, b, ("hcl", 80, 3.0), ("zink", 6))
+rein(l, c, ("hcl", 80, 3.0), ("marmor", 10))
+f.stapel.setCurrentIndex(1)
+f.reiter.button(1).setChecked(True)
+s.waehle(b)
+s.flug(((0, 11.5, 0), 78, 0.0, 0.17))
+warte(1.0)
+vor(7)
+foto("gase.png")
+f.neu()
+l = s.labor
+k, w, b, u = l.neu("erlen250", -31, 0), l.neu("erlen250", -14, 0), l.neu("becher250", 2, 0), l.neu("becher600", 28, 0)
+g, d = l.neu("gasab"), l.neu("doppel")
+rein(l, k, ("hcl", 80, 2.0), ("marmor", 14))
+rein(l, w, ("wasser", 190), ("tinte", 1))
+u.werte["heben"] = 9.0
+l.stecke(d, w)
+l.stecke(g, k)
+l.lagen()
+s1, s2, s3 = l.schlauch(d, b, "lang"), l.schlauch(g, d, art_b="kurz"), l.schlauch(b, u)
+vor(9)
+s3.pumpe = 4.0
+s.waehle_schlauch(s3)
+from PySide6.QtWidgets import QScrollArea  # noqa: E402
+for r in f.stapel.widget(1).findChildren(QScrollArea):
+    r.verticalScrollBar().setValue(f.geraete_felder[1][0].y() - 4)
+s.flug(((-1, 11, 0), 100, 0.0, 0.17))
+warte(1.0)
+vor(5)
+foto("schlauch.png")
+if "--nur-gase" in sys.argv:
+    os._exit(0)
 # 4. Übersicht der Versuche
 tafel = [("garten", 5, 18, None, 1), ("elefant", 2, 5.5, None, 1), ("luminol", 2, 5, None, 0.04), ("silberbaum", 2, 22, None, 1), ("flammen", 6, 1.5, ((1, 14, 0), 40, 0.0, 0.08), 0.45),
          ("goldregen", 2, 7, ((10, 6.5, 1), 26, 0.05, 0.14), 1), ("elektrolyse", 1, 9, None, 1), ("waermekissen", 2, 9, ((0, 10, -2), 26, 0, 0.2), 1), ("rotkohl", 2, 3, None, 1)]

@@ -73,9 +73,9 @@ PAARE = {
 ABSCHEIDUNG = {"Ag": ("Ag_p", 1, 0.80), "Cu": ("Cu_p", 2, 0.34), "Pb": ("Pb_p", 2, -0.13), "Sn2": ("Sn_p", 2, -0.14), "Ni": ("Ni_p", 2, -0.26), "Co": ("Co_p", 2, -0.28)}
 # Oxidationsmittel -> {Reduktionsmittel: Geschwindigkeit 1/s bei 25 °C}
 OXIDATION = {
-    "MnO4s": {"Asc": 4.0, "I2": 3.0, "Br2": 0.4, "Cl2": 0.08, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "Oxalat": 0.012, "NO2": 2.0, "EtOH": 0.03, "S2O3": 2.0, "Glc": 0.04, "FeCN3": 2.0},
+    "MnO4s": {"Asc": 4.0, "I2": 3.0, "Br2": 0.4, "Cl2": 0.25, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "Oxalat": 0.012, "NO2": 2.0, "EtOH": 0.03, "S2O3": 2.0, "Glc": 0.04, "FeCN3": 2.0},
     "MnO4n": {"Asc": 2.0, "I2": 1.0, "SO3": 3.0, "S2": 4.0, "Sn4": 3.0, "NO2": 0.5, "EtOH": 0.008, "S2O3": 1.0, "Glc": 0.05, "MnO2": 0.8, "Fe3": 3.0},
-    "CrO4": {"Asc": 1.5, "I2": 0.8, "Fe3": 4.0, "SO3": 3.0, "S2": 3.0, "Sn4": 4.0, "EtOH": 0.03, "O2": 1.2, "Oxalat": 0.006, "NO2": 0.4, "S2O3": 1.0, "Br2": 0.02, "Glc": 0.02, "FeCN3": 1.0},
+    "CrO4": {"Asc": 1.5, "I2": 0.8, "Fe3": 4.0, "SO3": 3.0, "S2": 3.0, "Sn4": 4.0, "EtOH": 0.03, "O2": 1.2, "Oxalat": 0.006, "NO2": 0.4, "S2O3": 1.0, "Br2": 0.02, "Cl2": 0.02, "Glc": 0.02, "FeCN3": 1.0},
     "ClO": {"Asc": 3.0, "I2": 4.0, "Br2": 0.4, "Fe3": 4.0, "SO3": 4.0, "S2": 4.0, "Sn4": 4.0, "O2": 2.5, "NO2": 0.8, "S2O3": 2.0, "MnO2": 0.8, "CrO4": 0.05, "Glc": 0.02, "FeCN3": 1.0},
     "Cl2": {"Asc": 4.0, "Br2": 4.0, "I2": 5.0, "Fe3": 4.0, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "S2O3": 3.0, "O2": 1.5, "NO2": 1.0, "Glc": 0.02, "FeCN3": 2.0},
     "Br2": {"Asc": 4.0, "I2": 5.0, "Fe3": 2.0, "SO3": 5.0, "S2": 4.0, "Sn4": 5.0, "S2O3": 4.0, "Glc": 0.01, "FeCN3": 1.0},
@@ -181,13 +181,16 @@ def _redox(i, dt, sp, v, heiss, ruehr):
             B = PAARE[rk]
             if (ok, rk) in SCHON_GERECHNET or any(k not in n for k in B.red):
                 continue
-            if rk == "Cl2" and (i.c("Cl") < 3 or sp.H < 2):         # Chlorid gibt nur in konzentrierter Säure Elektronen ab
-                continue
+            staerke = 1.0
+            if rk == "Cl2":                               # Chlorid gibt Elektronen um so leichter ab, je konzentrierter die Säure ist
+                if i.c("Cl") < 0.25 or sp.H < 0.25:
+                    continue
+                staerke = min(1.0, math.sqrt(i.c("Cl") * sp.H) / 6.0)
             if rk == "CrO4" and ph < 9 or rk == "MnO2" and ok == "H2O2" and ph < 8:
                 continue
             if ok == "MnO4n" and rk == "Fe3" and "Fe2" not in n:
                 continue
-            dE = A.potential(ph) - B.potential(ph) + (0.35 if rk == "Cl2" else 0.0)    # konzentrierte Salzsäure verschiebt das Potential
+            dE = A.potential(ph) - B.potential(ph) + (0.35 * staerke if rk == "Cl2" else 0.0)    # konzentrierte Salzsäure verschiebt das Potential
             if dE < 0.03:
                 continue
             key = (ok, rk, ph > 8)
@@ -195,7 +198,7 @@ def _redox(i, dt, sp, v, heiss, ruehr):
                 _VERBUNDEN[key] = verbinde(A, B, ph)
             minus, plus, gas, h, gl, e = _VERBUNDEN[key]
             grenze = _verfuegbar(minus, n)
-            x = grenze * (1 - math.exp(-tempo * heiss * ruehr * dt))
+            x = grenze * (1 - math.exp(-tempo * staerke * heiss * ruehr * dt))
             if h > 0 and ph < 8:
                 x = min(x, 0.4 * _saeure(i, sp, v) / h)
             if x < 1e-13:
@@ -418,15 +421,15 @@ IN_LAUGE = {
 FLUECHTIG = {
     "H2SO3": ("SO3", "SO2", 1.0, 0.8, 0.006, "SO₃²⁻ + 2 H⁺ → H₂O + SO₂↑", "Aus Sulfit und Säure entweicht stechendes Schwefeldioxid."),
     "H2S": ("S2", "H2S", 0.10, 0.9, 0.05, "S²⁻ + 2 H⁺ → H₂S↑", "Säure setzt aus Sulfid giftigen Schwefelwasserstoff frei, er riecht nach faulen Eiern."),
-    "Cl2aq": ("Cl2aq", "Cl2", 0.06, 1.0, 0.010, "Cl₂ (gelöst) → Cl₂↑", "Gelbgrünes, giftiges Chlorgas entweicht und sinkt zu Boden."),
-    "Br2": ("Br2", "Br2g", 0.20, 0.5, 0.0008, "Br₂ (gelöst) → Br₂↑", "Brauner, giftiger Bromdampf steigt auf."),
+    "Cl2aq": ("Cl2aq", "Cl2", 0.06, 1.0, 0.020, "Cl₂ (gelöst) → Cl₂↑", "Gelbgrünes, giftiges Chlorgas entweicht und sinkt zu Boden."),
+    "Br2": ("Br2", "Br2g", 0.20, 0.5, 0.0030, "Br₂ (gelöst) → Br₂↑", "Brauner, giftiger Bromdampf steigt auf."),
     "NH2Cl": ("NH2Cl", "NH2Clg", 0.05, 0.3, 0.004, "NH₂Cl (gelöst) → NH₂Cl↑", "Giftiges Chloramin entweicht."),
 }
 GAS_LOESEN = {                            # Gas -> (gelöst, Anteil, Sättigung mol/l, Gleichung, Text) beim Einleiten
     "SO2": ({"SO3": 1}, 0.9, 1.4, "SO₂ + H₂O ⇌ H₂SO₃", "Schwefeldioxid löst sich und macht das Wasser sauer."),
     "NH3g": ({"NH3": 1}, 0.95, 14.0, "NH₃ + H₂O ⇌ NH₄⁺ + OH⁻", "Ammoniak löst sich sehr gut und macht das Wasser basisch."),
     "HCl": ({"Cl": 1}, 0.98, 12.0, "HCl → H⁺ + Cl⁻", "Chlorwasserstoff löst sich gierig, es entsteht Salzsäure."),
-    "Cl2": ({"Cl2aq": 1}, 0.7, 0.07, "Cl₂ (Gas) → Cl₂ (gelöst)", "Chlor löst sich zu gelblichem Chlorwasser."),
+    "Cl2": ({"Cl2aq": 1}, 0.7, 0.06, "Cl₂ (Gas) → Cl₂ (gelöst)", "Chlor löst sich zu gelblichem Chlorwasser."),
     "H2S": ({"S2": 1}, 0.6, 0.10, "H₂S ⇌ HS⁻ + H⁺", "Schwefelwasserstoff löst sich als schwache Säure."),
     "NO2": ({"NO3": 0.5, "Nit": 0.5}, 0.8, None, "2 NO₂ + H₂O → HNO₃ + HNO₂", "Stickstoffdioxid löst sich zu Säuren, ein Grund für sauren Regen."),
     "Br2g": ({"Br2": 1}, 0.9, 0.20, "Br₂ (Dampf) → Br₂ (gelöst)", "Bromdampf löst sich braun."),
@@ -474,14 +477,17 @@ def _entweichen(i, dt, sp, v, heiss):
             i.add(teil, -x)
             i.gas_frei(gas, x)
             i.melde("gas:" + gas, 0.1 + x / dt * 3e3, gl, tx)
-        x = min(c * v * langsam * heiss * dt * (1 + 3 * i.ruehren), 0.3 * i[teil])
+        # Über der Lösung stellt sich ein Gleichgewicht ein: Ist der Gasraum gesättigt, entweicht nichts mehr
+        offen = max(0.0, 1 - i.kopf.get(gas, 0.0) / max(min(1.0, c / s), 1e-9))
+        x = min(c * v * langsam * heiss * dt * (1 + 3 * i.ruehren) * offen, 0.3 * i[teil])
         i.add(teil, -x)
         i.dunst[gas] = i.dunst.get(gas, 0.0) + x * GASVOL
         if x * GASVOL / dt > 0.05 and c > 0.03:
             i.melde("gas:" + gas, 0.15, gl, tx)
     h, cl = sp.H, i.c("Cl")
     if h * cl > 45:                                       # rauchende Salzsäure
-        x = min(h * cl * 2.2e-6 * v * heiss * dt * 10, 0.05 * i["Cl"])
+        offen = max(0.0, 1 - i.kopf.get("HCl", 0.0) / min(1.0, 0.2 * (h * cl / 144) ** 2 * heiss))
+        x = min(h * cl * 2.2e-6 * v * heiss * dt * 10 * offen, 0.05 * i["Cl"])
         i.add("Cl", -x)
         i.dunst["HCl"] = i.dunst.get("HCl", 0.0) + x * GASVOL
     c = sp.frei.get("HNO2", 0.0)
@@ -1304,6 +1310,31 @@ OHNE_REAKTION = set()                     # Stoffe ohne hinterlegte Reaktionen, 
 EDEL = set()                              # Gold und Platin
 
 
+# Was man über ein entweichendes, unsichtbares Gas wissen sollte
+GASHINWEIS = {
+    "H2": "Farblos, geruchlos und viel leichter als Luft: In echt sieht man nur die Blasen. Nachweis mit „Brennender Span“, dann knallt oder brennt es.",
+    "O2": "Farblos und geruchlos. Nachweis mit „Glimmender Span“: Er flammt wieder auf.",
+    "CO2": "Farblos und schwerer als Luft, es bleibt im Gefäß liegen. Nachweis: in Kalkwasser leiten, es wird trüb. Ein brennender Span erlischt.",
+    "N2": "Farblos und geruchlos, es erstickt Flammen.",
+    "C2H2": "Farblos und brennbar. Mit „Brennender Span“ brennt es mit rußender Flamme.",
+}
+
+
+def aufschaeumen(i, portion):
+    """Säure trifft auf eine Carbonatlösung: An der Einlaufstelle ist sie im Überschuss, dort schäumt es sofort auf."""
+    if i["CO3"] < 1e-6 or portion.v_wasser() < 0.02:
+        return 0.0
+    gebunden = i["CO3"] - i.spezies().frei.get("CO2", 0.0) * i.v_wasser() / 1000      # ohne das nur gelöste Gas
+    sp, v = portion.spezies(), portion.v_wasser() / 1000
+    x = min(0.35 * _saeure(portion, sp, v), 0.5 * gebunden)
+    if x < 2e-6:
+        return 0.0
+    i.add("CO3", -x)
+    i.gas_frei("CO2", x)
+    i.melde("co2", 1.0, "HCO₃⁻ + H⁺ → CO₂↑ + H₂O", "Wo die Säure einläuft, zerfällt Kohlensäure sofort und Kohlenstoffdioxid entweicht.")
+    return x
+
+
 def beurteile_gas(i, art):
     """Nach dem Einleiten eines Gases ohne sichtbare Reaktion: Was ist mit ihm geschehen?"""
     name, formel, rho, _f = GASE[art]
@@ -1367,6 +1398,11 @@ def beurteile(i):
             wie = "Zünden mit dem brennenden Span" if r.selbst and r.T <= 800 else "die Hitze von brennendem Magnesium" if r.selbst else f"Erhitzen über {r.T:.0f} °C"
             return "Kalt passiert nichts", f"Hier startet erst {wie}: {r.gl}"
         return "Keine Reaktion", "Die Feststoffe liegen nur nebeneinander. Trocken und kalt reagieren sie nicht."
+    if sp.H > 0.05 and "Cl" in n and n & {"MnO2", "CrO4"} and "Cl2aq" not in n:
+        was = "Braunstein" if "MnO2" in n else "Dichromat"
+        return "Die Säure ist zu schwach", f"{was} setzt erst mit konzentrierter Salzsäure (12 mol/l) Chlor frei, beim Erwärmen schneller."
+    if "H2SO4" in n and n & {"Cu_s", "Cu_p", "Ag_s", "Ag_p"} and i.t < 120:
+        return "Kalt passiert nichts", "Konzentrierte Schwefelsäure greift dieses Metall erst beim Erhitzen an, dann entweicht Schwefeldioxid."
     metall = next((METALLE[k] for k in n if k in METALLE), None)
     if metall is not None:
         if sp.H > 1e-3 and metall.E > 0:

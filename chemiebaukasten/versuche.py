@@ -133,7 +133,7 @@ def a_wasserstoff(l):
     s = l.neu("stopfen")
     l.verbinden(s, k, 1)
     l.verbinden(g, k, 2)
-    g.ziel = p
+    l.schlauch(g, p)
     _ein(t, "hcl", 60, 2.0)
     return dict(kolben=k, tropf=t, gasab=g, prober=p)
 
@@ -144,8 +144,30 @@ def a_kalkwasser(l):
     g = l.neu("gasab", 2, 13)
     b = l.neu("becher250", 9, 0)
     _ein(b, "kalkw", 150)
-    g.ziel = b
+    l.schlauch(g, b)
     return dict(kolben=k, gasab=g, becher=b)
+
+
+def a_heber(l):
+    a, b = l.neu("becher600", -11, 0), l.neu("becher600", 10, 0)
+    a.werte["heben"] = 13.0
+    _ein(a, "wasser", 420)
+    _ein(a, "tinte", 1)
+    l.lagen()
+    return dict(oben=a, unten=b, schlauch=l.schlauch(a, b))
+
+
+def a_ueberdruecken(l):
+    k, w, b = l.neu("erlen250", -22, 0), l.neu("erlen250", -2, 0), l.neu("becher250", 17, 0)
+    l.stuecke_einwerfen(k, "Marmor", 14 / FEST["Marmor"].M)
+    _ein(w, "wasser", 190)
+    _ein(w, "tinte", 1)
+    g, d = l.neu("gasab", -14, 13), l.neu("doppel")
+    l.stecke(d, w)
+    l.lagen()
+    l.schlauch(d, b, "lang")
+    l.schlauch(g, d, art_b="kurz")
+    return dict(kolben=k, flasche=w, becher=b, gasab=g)
 
 
 def a_becher(vol="becher100"):
@@ -305,6 +327,17 @@ VERSUCHE = [
         S("Kalkwasser wird trüb", "Calciumcarbonat fällt aus: der Nachweis für Kohlenstoffdioxid.", None, dauer=12, tempo=3),
         S("Weiter einleiten", "Mit viel CO₂ löst sich ein Teil des Kalks wieder als Hydrogencarbonat. So entsteht hartes Wasser.", None, dauer=14, tempo=8)],
         ((0, 9, 0), 58, 0.0, 0.16), "#D9DEE5", zeigen="becher"),
+    Versuch("heber", "Heber: mit dem Schlauch umfüllen", "Einmal angesaugt, läuft die Flüssigkeit von selbst in das tiefere Gefäß.", a_heber, [
+        S("Ansaugen", "Der Schlauch muss ganz gefüllt sein. In echt nimmt man dafür einen Peleusball, nie den Mund.", lambda l, d: d["schlauch"].ansaugen(l), dauer=3),
+        S("Der Heber läuft", "Die Flüssigkeit steigt erst über den Rand und läuft dann abwärts, solange der Spiegel rechts tiefer liegt.", None, dauer=10, tempo=2),
+        S("Gefäß absenken", "Jetzt stehen beide Gläser auf dem Tisch: Der höhere Spiegel bestimmt die Richtung, bis beide gleich hoch sind.", _wert("oben", heben=0.0), dauer=10, tempo=3)],
+        ((0, 14, 0), 72, 0.0, 0.14), "#4FA8E0", zeigen="oben"),
+    Versuch("ueberdruecken", "Flüssigkeit mit Gasdruck fördern", "Kohlenstoffdioxid drückt gefärbtes Wasser durch das lange Glasrohr ins Becherglas.", a_ueberdruecken, [
+        S("Säure auf Marmor", "Im linken Kolben entsteht Kohlenstoffdioxid.", _rein("kolben", "hcl", 70, 2.0), dauer=4.5),
+        S("Stopfen aufsetzen", "Jetzt kann das Gas nur noch durch den Schlauch in den mittleren Kolben.", lambda l, d: l.ablaeufe.append(Umstecken(d["gasab"], d["kolben"], "Schliff")), dauer=3),
+        S("Der Druck steigt", "Das Gas drückt auf die Flüssigkeit. Sie weicht durch das lange Rohr aus und fließt ins Becherglas.", None, lambda l, d: d["flasche"].inhalt.volumen() < 52, tempo=2),
+        S("Gas kommt nach", "Ist das Rohr frei, perlt Kohlenstoffdioxid durch das Becherglas.", None, dauer=6)],
+        ((-2, 11, 0), 76, 0.0, 0.14), "#8FD0C4", zeigen="flasche"),
     Versuch("silberbaum", "Silberbaum", "An Kupferdraht wachsen Silbernadeln, die Lösung wird blau.", a_becher("becher100"), [
         S("Silbernitrat einfüllen", "90 ml farblose Silbernitrat-Lösung.", _rein("becher", "agno3", 90, 0.1), dauer=5.5),
         S("Kupfer hineinstellen", "Kupfer ist unedler als Silber und gibt Elektronen ab.", _rein("becher", "kupfer", 4), dauer=3),

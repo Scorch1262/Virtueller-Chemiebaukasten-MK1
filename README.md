@@ -1,4 +1,4 @@
-# Virtueller Chemiebaukasten MK1 · v1.3.2
+# Virtueller Chemiebaukasten MK1 · v1.4.0
 
 Virtueller Chemiebaukasten in 3D als lokales Programm für Windows (eine einzelne exe) und Mac mit Apple-Chip, keine Web-App.
 Aus Glasgeräten einen Aufbau zusammenstecken, Chemikalien zugeben und zusehen, was passiert: Flüssigkeiten ziehen Schlieren,
@@ -23,6 +23,12 @@ Daten übertragen.
 
 ![Neun freie Reaktionen](docs/reaktionen.png)
 
+**Entweichende Gase und Schläuche:**
+
+![Chlor, Wasserstoff und Kohlenstoffdioxid entweichen](docs/gase.png)
+
+![Gas drückt Flüssigkeit durch einen Schlauch, eine Pumpe fördert weiter](docs/schlauch.png)
+
 > **Wichtig:** Die Rechnung ist vereinfacht und dient der Veranschaulichung. Sie ist keine Anleitung für echte Versuche. Dort
 > gehören Mengen, Gefahren und Schutzmaßnahmen in die Hand einer Fachkraft.
 
@@ -39,7 +45,8 @@ Daten übertragen.
 | Anzünden und löschen | Gefäß anklicken: **Brennender Span** zündet, **Flamme abdecken** erstickt das Feuer |
 | Aufräumen | **Aufwischen** entfernt Pfützen und Scherben, **Rückgängig** holt ein zersprungenes Glas zurück |
 | Einstellen | Gerät anklicken: Gas, Luft, Temperatur, Rührer, Hahn, Höhe, Kippen, Spannung |
-| Gas auffangen | **Stopfen mit Gasableitung** aufsetzen, **Schlauch führen zu …** und Ziel anklicken |
+| Schlauch legen | **Schlauch mit Glasrohren** anklicken oder ziehen, dann beide Gefäße wählen. Oder Gefäß anklicken, **Schlauch zu …** |
+| Schlauch einstellen | Schlauch anklicken: **Ansaugen**, **Pumpe**, **Klemme**, **Richtung umkehren**, Höhe der Rohrspitze |
 | Kamera | Freie Fläche oder rechte Maustaste ziehen, Mausrad zoomt, Umschalt verschiebt, Doppelklick geht nah heran |
 | Zeitraffer | 1× bis 100× für Reaktionen, Wärme und Ausfluss |
 | Tasten | Leertaste Pause, L Licht, R drehen, Entf entfernen, F nah heran, H Kamera zurück, Strg+Z rückgängig, F1 Hilfe |
@@ -48,7 +55,7 @@ Rechts stehen Volumen, Temperatur, pH-Wert, Zusammensetzung, die Messkurve (auch
 erkannten Reaktionen samt Gleichung. Aufbauten lassen sich mit allen Inhalten speichern (`.labor`). Beim Beenden merkt sich das
 Programm den Tisch.
 
-## 25 geführte Versuche
+## 27 geführte Versuche
 
 | Versuch | Worum es geht |
 |---|---|
@@ -60,6 +67,8 @@ Programm den Tisch.
 | Flammenfärbung | Salze färben die Brennerflamme, jedes Metall hat seine eigene Farbe. |
 | Wasserstoff herstellen und nachweisen | Zink und Salzsäure entwickeln Wasserstoff, der Kolbenprober misst sein Volumen. |
 | Kohlenstoffdioxid und Kalkwasser | Marmor und Salzsäure liefern CO₂, es trübt Kalkwasser. |
+| Heber: mit dem Schlauch umfüllen | Einmal angesaugt, läuft die Flüssigkeit von selbst in das tiefere Gefäß. |
+| Flüssigkeit mit Gasdruck fördern | Kohlenstoffdioxid drückt gefärbtes Wasser durch das lange Glasrohr ins Becherglas. |
 | Silberbaum | An Kupferdraht wachsen Silbernadeln, die Lösung wird blau. |
 | Verkupferter Nagel | Eisen verdrängt Kupfer aus der Lösung. |
 | Elektrolyse von Wasser | Strom zerlegt Wasser in Wasserstoff und Sauerstoff, ein Indikator zeigt Säure und Lauge. |
@@ -77,6 +86,34 @@ Programm den Tisch.
 | Heißes Eis (Taschenwärmer) | Eine übersättigte Natriumacetat-Lösung erstarrt am Impfkristall und wird heiß. |
 | Silberspiegel | Traubenzucker reduziert Silber-Ionen, das Reagenzglas wird zum Spiegel. |
 | Magnesium verbrennen | Gleißend weißes Licht und weißes Magnesiumoxid. |
+
+## Schläuche und Glasrohre
+
+Ein Schlauch verbindet zwei Gefäße und leitet Gas oder Flüssigkeit, je nachdem, was am Rohrende ansteht. Am offenen Gefäß steckt von
+selbst ein Glasrohr in der Öffnung. Auf einem Schliff sitzt ein Stopfen:
+
+| Teil | Wofür |
+|---|---|
+| Stopfen mit Gasableitung | Gas aus einem Kolben in ein anderes Gefäß oder in den Kolbenprober leiten |
+| Stopfen mit zwei Glasrohren | Ein Rohr bis in die Flüssigkeit, eins im Gasraum: Waschflasche oder Überdrücken mit Gas |
+| Schlauch mit Glasrohren | Verbindet zwei Gefäße, mehrere Schläuche hintereinander sind möglich |
+
+Was fließt, ergibt sich aus Druck und Höhe:
+
+- **Heber:** Nach **Ansaugen** läuft die Flüssigkeit von selbst, solange der Spiegel auf der anderen Seite tiefer liegt
+- **Gasdruck:** Gas aus einer Reaktion drückt Gas oder Flüssigkeit weiter. Ist die Klemme zu, steigt der Druck, bis der Stopfen herausfliegt
+- **Pumpe:** fördert bis 10 ml/s, auch aufwärts. Taucht das Rohr nicht ein, fördert sie Gas
+- **Unterdruck:** Kühlt ein Kolben ab oder löst sich das Gas darin, zieht er Flüssigkeit an
+
+Der Schlauch zeigt Farbe und Richtung der Strömung. In den Kolbenprober passt nur Gas. Ein Rohr bis zum Boden lässt einen Rest stehen,
+der mit der Höhe der Rohrspitze wächst.
+
+## Gase sehen
+
+Farbige Gase wie Chlor, Brom und Stickstoffdioxid füllen das Gefäß von unten und quellen über den Rand. Farblose Gase wären in echt
+unsichtbar, deshalb zeigt das Programm sie als feine Schlieren mit aufsteigender Formel: Wasserstoff steigt schnell auf,
+Kohlenstoffdioxid sinkt über den Rand. Am Gefäß steht, welches Gas mit wie viel ml/min entsteht, in der Karte **Inhalt** auch die Menge
+seit Beginn. Ausschalten lässt sich das unter **Mehr › Entweichende Gase anzeigen**.
 
 ## Stoffe über die Formel
 
@@ -106,9 +143,10 @@ Erkannt werden:
 Dichte und Löslichkeit an. Er lässt sich einfüllen, mischen und umfüllen, nimmt aber an keiner Reaktion teil, und das Programm zeigt für ihn
 keine Gefahren an. Eigene Stoffe werden mit dem Aufbau gespeichert.
 
-## 35 Geräte und 120 Chemikalien im Regal
+## 37 Geräte und 120 Chemikalien im Regal
 
-- **Glasgeräte:** Becherglas 100 ml, Becherglas 250 ml, Becherglas 600 ml, Erlenmeyerkolben 100 ml, Erlenmeyerkolben 250 ml, Erlenmeyerkolben 500 ml, Rundkolben 250 ml, Rundkolben 500 ml, Dreihalskolben 500 ml, Reagenzglas, Messzylinder 100 ml, Messkolben 250 ml, Kristallisierschale, Abdampfschale, Porzellantiegel, Bürette 50 ml, Scheidetrichter 250 ml, Tropftrichter 100 ml, Trichter mit Filterpapier, Destillieraufsatz, Liebigkühler, Vorstoß, Stopfen mit Gasableitung, Gummistopfen, Kolbenprober 100 ml
+- **Glasgeräte:** Becherglas 100 ml, Becherglas 250 ml, Becherglas 600 ml, Erlenmeyerkolben 100 ml, Erlenmeyerkolben 250 ml, Erlenmeyerkolben 500 ml, Rundkolben 250 ml, Rundkolben 500 ml, Dreihalskolben 500 ml, Reagenzglas, Messzylinder 100 ml, Messkolben 250 ml, Kristallisierschale, Abdampfschale, Porzellantiegel, Bürette 50 ml, Scheidetrichter 250 ml, Tropftrichter 100 ml, Trichter mit Filterpapier, Destillieraufsatz, Liebigkühler, Vorstoß
+- **Gas & Schläuche:** Stopfen mit Gasableitung, Stopfen mit zwei Glasrohren, Schlauch mit Glasrohren, Gummistopfen, Kolbenprober 100 ml
 - **Aufbau:** Stativ mit Klemme, Reagenzglasständer, Dreifuß mit Keramiknetz
 - **Wärme & Strom:** Bunsenbrenner, Heizplatte mit Magnetrührer, Netzgerät mit Elektroden, Magnesiastäbchen
 - **Messen:** Thermometer, pH-Meter, Laborwaage
@@ -128,6 +166,8 @@ Nichtmetalle, Indikatoren & Farben.
   - Gase, die entweichen, sich lösen oder miteinander reagieren, zündfähige Gemische, brennende Flüssigkeiten
 - **Gefahren:** Giftige Gase ziehen als farbige Schwaden über den Tisch, Alkalimetalle verpuffen, heißes Öl und Wasser ergeben
   einen Feuerball, Glas zerspringt. Eine Warnung im Bild und das Laborjournal erklären, was passiert ist.
+- **Gasraum und Schläuche:** Gleichgewicht zwischen gelöstem und freiem Gas, Druck in geschlossenen Kolben aus Gasmenge, Wärme und
+  Wasserdampf, Strömung durch Schläuche nach Druck, Höhe und Eintauchtiefe
 - **Wärme:** Lösungs- und Reaktionswärme, Brenner, Heizplatte, Wasserbad, Verdunsten, Sieden von Ethanol-Wasser-Gemischen
 - **Bewegung:** 3D-Strömung in jedem Gefäß (Schlieren, Rührwirbel, Wärmeströmung), Gießen nach Neigung und Füllhöhe, Schwappen,
   Blasen, Absetzen, Schaum, Dampf, Kristallwachstum
@@ -200,6 +240,7 @@ chemiebaukasten/          Programm
   stroemung.py              3D-Strömung im Gefäß
   geraete.py, netz.py       Glas- und Laborgeräte als 3D-Modelle
   labor.py                  Laborwelt, Verbindungen, Animationen
+  leitung.py                Schläuche und Glasrohre
   versuche.py               geführte Versuche
   zeichner.py, schattierung.py   3D-Darstellung (OpenGL)
   ansicht3d.py, fenster.py, bausteine.py, thema.py   Oberfläche

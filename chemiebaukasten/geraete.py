@@ -15,7 +15,7 @@ NEIGUNG = math.radians(24)                # Gefälle des Kühlers
 # Aussehen: Farbe, metallisch, rau, leuchtend
 STOFFE = {
     "stahl": ((0.62, 0.64, 0.67), 1.0, 0.32, 0), "dunkel": ((0.055, 0.062, 0.075), 0.0, 0.55, 0), "gummi": ((0.10, 0.10, 0.11), 0.0, 0.8, 0),
-    "rotgummi": ((0.48, 0.11, 0.07), 0.0, 0.7, 0), "porzellan": ((0.88, 0.88, 0.86), 0.0, 0.18, 0), "keramik": ((0.82, 0.82, 0.80), 0.0, 0.7, 0),
+    "rotgummi": ((0.48, 0.11, 0.07), 0.0, 0.7, 0), "schlauch": ((0.78, 0.62, 0.42), 0.0, 0.45, 0), "porzellan": ((0.88, 0.88, 0.86), 0.0, 0.18, 0), "keramik": ((0.82, 0.82, 0.80), 0.0, 0.7, 0),
     "messing": ((0.80, 0.60, 0.28), 1.0, 0.3, 0), "teal": ((0.05, 0.50, 0.44), 0.0, 0.4, 0), "amber": ((0.95, 0.52, 0.10), 0.0, 0.4, 0),
     "grau": ((0.24, 0.26, 0.29), 0.0, 0.5, 0), "hell": ((0.62, 0.64, 0.66), 0.0, 0.45, 0), "holz": ((0.50, 0.32, 0.17), 0.0, 0.65, 0),
     "kork": ((0.62, 0.42, 0.24), 0.0, 0.9, 0), "graphit": ((0.09, 0.09, 0.10), 0.3, 0.5, 0), "rot": ((0.75, 0.07, 0.06), 0.0, 0.4, 0),
@@ -92,7 +92,7 @@ class Anschluss:
 class Typ:
     key: str
     name: str
-    gruppe: str                           # 'Glasgeräte', 'Aufbau', 'Wärme & Strom', 'Messen'
+    gruppe: str                           # einer aus GERAETE_GRUPPEN, leer: nicht in der Liste
     teile: list
     treffer: list                         # Kapseln (a, b, Radius) zum Anklicken
     form: Form = None
@@ -323,15 +323,24 @@ def baue():
     # ---------------------------------------------------------------- Gas
     stopfen = nz.drehkoerper([(0, -2.0), (1.05, -2.0), (1.42, 1.0), (1.32, 1.1), (0, 1.1)], 36, 50)
     gr = nz.rohr(nz.kurve([(0, -2.6, 0), (0, 1, 0), (0, 3.6, 0), (0.35, 4.6, 0), (1.4, 5.0, 0), (3.4, 5.0, 0)], 40), 0.32, 16)
-    dazu(Typ("gasab", "Stopfen mit Gasableitung", "Glasgeräte", [Teil(stopfen, "rotgummi"), Teil(gr, "glas")], [((0, -1, 0), (0, 4.5, 0), 1.4), ((0, 5, 0), (3.4, 5, 0), 0.8)],
-             None, 0, [], {"ns": verschiebe(0, 0, 0)}, 2, "Verschließt den Kolben und leitet Gas durch einen Schlauch in ein anderes Gefäß oder den Kolbenprober.", steht=False))
-    dazu(Typ("stopfen", "Gummistopfen", "Glasgeräte", [Teil(stopfen, "rotgummi")], [((0, -1, 0), (0, 0.8, 0), 1.4)], None, 0, [], {"ns": verschiebe(0, 0, 0)}, 1.5,
+    dazu(Typ("gasab", "Stopfen mit Gasableitung", "Gas & Schläuche", [Teil(stopfen, "rotgummi"), Teil(gr, "glas")], [((0, -1, 0), (0, 4.5, 0), 1.4), ((0, 5, 0), (3.4, 5, 0), 0.8)],
+             None, 0, [], {"ns": verschiebe(0, 0, 0)}, 2, "Verschließt den Kolben. Ein Schlauch leitet das Gas in ein anderes Gefäß oder in den Kolbenprober.", steht=False))
+    kurz = nz.rohr(nz.kurve([(0.55, -2.6, 0), (0.55, 1, 0), (0.55, 3.6, 0), (0.9, 4.6, 0), (1.95, 5.0, 0), (3.45, 5.0, 0)], 40), 0.28, 14)
+    lang = nz.rohr(nz.kurve([(-0.55, -2.6, 0), (-0.55, 1, 0), (-0.55, 4.2, 0), (-0.9, 5.2, 0), (-1.95, 5.6, 0), (-3.45, 5.6, 0)], 40), 0.28, 14)
+    dazu(Typ("doppel", "Stopfen mit zwei Glasrohren", "Gas & Schläuche", [Teil(stopfen, "rotgummi"), Teil(kurz, "glas"), Teil(lang, "glas")],
+             [((0, -1, 0), (0, 4.8, 0), 1.4), ((0.5, 5, 0), (3.4, 5, 0), 0.7), ((-0.5, 5.6, 0), (-3.4, 5.6, 0), 0.7)], None, 0, [], {"ns": verschiebe(0, 0, 0)}, 3.5,
+             "Waschflaschen-Aufsatz: Ein Rohr reicht bis in die Flüssigkeit, das andere endet im Gasraum. So lässt sich Gas durch eine Flüssigkeit leiten oder Flüssigkeit mit Gasdruck überdrücken.", steht=False))
+    bogen = nz.kurve([(-7.2, 7.2, 0), (-5.6, 8.6, 0), (-1.5, 6.0, 0.6), (2.6, 3.4, 0), (4.4, 7.8, -0.6), (6.4, 8.6, 0), (7.2, 7.2, 0)], 60)
+    enden = [Teil(nz.drehkoerper([(0.18, 0), (0.30, 0), (0.30, 7.4), (0.18, 7.4), (0.18, 0)], 16).bewegt(verschiebe(x, 0, 0)), "glas") for x in (-7.2, 7.2)]
+    dazu(Typ("schlauch", "Schlauch mit Glasrohren", "Gas & Schläuche", enden + [Teil(nz.rohr(bogen, 0.44, 14), "schlauch")], [((-7, 7, 0), (7, 7, 0), 1.0)], None, 0, [], {}, 7,
+             "Verbindet zwei Gefäße und leitet Gas oder Flüssigkeit hinüber. Anklicken, dann erst das eine und danach das andere Gefäß wählen."))
+    dazu(Typ("stopfen", "Gummistopfen", "Gas & Schläuche", [Teil(stopfen, "rotgummi")], [((0, -1, 0), (0, 0.8, 0), 1.4)], None, 0, [], {"ns": verschiebe(0, 0, 0)}, 1.5,
              "Verschließt einen Schliff.", steht=False))
     zyl = nz.drehkoerper([(0.35, -1.6), (0.35, 0.0), (1.76, 0.3), (1.76, 15.2), (2.2, 15.3), (2.2, 15.6), (1.6, 15.6), (1.6, 0.45), (0.2, 0.1), (0.2, -1.6), (0.35, -1.6)], 44)
     kolb = nz.drehkoerper([(0, 0.0), (1.57, 0.0), (1.57, 2.6), (1.45, 2.7), (0.5, 2.9), (0.5, 15.8), (1.5, 15.9), (1.5, 16.4), (0, 16.4)], 40, 45)
     Q = verschiebe(-7.5, 6.6, 0) @ drehe("z", -math.pi / 2)
     fuesse = [Teil(nz.quader(0.8, 5.2, 4.2, 0.2).bewegt(verschiebe(x, 2.6, 0)), "teal") for x in (-5.4, 5.2)]
-    dazu(Typ("kolbenprober", "Kolbenprober 100 ml", "Glasgeräte",
+    dazu(Typ("kolbenprober", "Kolbenprober 100 ml", "Gas & Schläuche",
              [Teil(zyl.bewegt(Q), "glas"), Teil(kolb.bewegt(Q), "milchglas", "kolben"), Teil(nz.quader(14.5, 0.7, 5.6, 0.25).bewegt(verschiebe(0, 0.35, 0)), "grau")] + fuesse,
              [((-8, 6.6, 0), (8, 6.6, 0), 2.0), ((-6, 1, 0), (6, 1, 0), 2.2)], None, 100, [], {"flaeche": verschiebe(0, 0, 0)}, 8.5,
              "Fängt Gas auf und misst sein Volumen: Der Stempel wandert nach rechts.", skala=(tuple(range(0, 101, 10)), 2, 0, 100)))
@@ -431,7 +440,7 @@ def _backe(unten=False):
 
 
 TYPEN = baue()
-GERAETE_GRUPPEN = ["Glasgeräte", "Aufbau", "Wärme & Strom", "Messen"]
+GERAETE_GRUPPEN = ["Glasgeräte", "Gas & Schläuche", "Aufbau", "Wärme & Strom", "Messen"]
 KORKRING = nz.torus(2.7, 0.85, 48, 14)                    # Unterlage für Rundkolben
 KORK_HOEHE = 0.95
 RUEHRFISCH = nz.rohr([(-1.25, 0, 0), (-1.1, 0, 0), (1.1, 0, 0), (1.25, 0, 0)], [0.12, 0.3, 0.3, 0.12], 14)

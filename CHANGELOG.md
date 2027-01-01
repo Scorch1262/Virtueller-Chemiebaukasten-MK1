@@ -1,5 +1,18 @@
 # Änderungen
 
+## 1.4.0
+
+- Neu: Schläuche mit Glasrohren zwischen beliebigen Gefäßen, für Gas und Flüssigkeit, mit Heber, Pumpe, Klemme und einstellbarer Rohrtiefe
+- Neu: „Stopfen mit zwei Glasrohren“ für Waschflasche und Überdrücken mit Gas
+- Geschlossene Kolben rechnen mit echtem Druck: Gas drückt Flüssigkeit weiter, beim Abkühlen steigt sie zurück
+- Farbige Gase wie Chlor und Bromdampf steigen sichtbar aus der Flüssigkeit auf, füllen das Gefäß und quellen über den Rand
+- Farblose Gase wie Wasserstoff sind an Schlieren, aufsteigender Formel, Schild mit ml/min und Hinweis im Laborjournal zu erkennen
+- Chlor entsteht auch aus Permanganat mit verdünnter Salzsäure (langsamer) und aus Dichromat mit konzentrierter Salzsäure
+- Gase, die nur langsam entstehen, gingen im Gasraum verloren und blieben deshalb unsichtbar: behoben
+- Säure auf eine Carbonatlösung schäumt sofort auf, auch wenn Carbonat im Überschuss da ist
+- Zwei neue geführte Versuche: Heber und Fördern mit Gasdruck
+- Aufbauten aus älteren Versionen öffnen sich weiterhin, ihr Gasschlauch wird übernommen
+
 ## 1.3.2
 
 - Behoben: Die 3D-Ansicht startete mit vielen Grafiktreibern nicht und meldete fälschlich, die Karte könne kein OpenGL 3.3

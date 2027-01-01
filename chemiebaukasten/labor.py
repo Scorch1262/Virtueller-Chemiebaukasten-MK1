@@ -10,6 +10,7 @@ from .chemie import GASVOL, RAUM, Inhalt
 from .geraete import KORK_HOEHE, TYPEN
 from .netz import drehe, verschiebe
 from . import formel, reaktionen
+from . import leitung
 from .stoffe import BRENNGAS, CHEMIKALIEN, FEST, FLAMMEN, GASE, GIFTIG, chemikalie_portion
 from .stroemung import Stroemung
 
@@ -82,6 +83,11 @@ class Schaubild:
         self.saeule = 0.0                                 # Höhe der Säule über dem Rand in cm
         self.mundflamme = None                            # brennendes Gas an der Öffnung: [Höhe, Luft, Farbe, Stärke]
         self.schwaden = 0.0
+        self.abgabe = {}                                  # Gas -> ml je Sekunde Laborzeit, geglättet
+        self.gesamt = {}                                  # Gas -> ml seit Beginn
+        self.film = np.zeros((0, 5), np.float32)          # Bläschen an der Oberfläche: x z Radius Alter Leben
+        self.zeichenrest = 0.0
+        self.luft_alt = None                              # geschlossenes Gefäß: (Gasraum ml, Gastemperatur, Wasserdampf) beim letzten Schritt
 
 
 class Geraet:
@@ -96,7 +102,7 @@ class Geraet:
         self.inhalt = Inhalt(huelle=typ.huelle) if typ.form is not None else None
         self.bild = Schaubild(typ.form) if typ.form is not None else None
         self.hand = None                                  # von einer Animation vorgegebene Lage
-        self.ziel = None                                  # Schlauch oder Elektroden führen zu diesem Gerät
+        self.ziel = None                                  # Elektroden des Netzgeräts führen zu diesem Gerät
         self.gas = {}                                     # Kolbenprober: Zusammensetzung in ml
         self.t_ist = RAUM                                 # Heizplatte, Thermometer, Aufsatz
         self.zulauf = 0.0                                 # aus der Bürette zugetropfte ml
@@ -150,8 +156,8 @@ class Geraet:
                 M = M @ verschiebe(0, h, 0)
         elif not self.typ.steht and self.typ.form is None and self.typ.key in ("thermometer", "phmeter"):
             M = M @ verschiebe(0, 0.5, 0) @ drehe("z", -math.pi / 2) if self.typ.key == "thermometer" else M @ verschiebe(0, 0.8, 0) @ drehe("z", -math.pi / 2)
-        elif self.typ.key in ("gasab", "stopfen", "tropf"):
-            M = M @ verschiebe(0, 2.6 if self.typ.key == "gasab" else 2.1, 0)
+        elif self.typ.key in ("gasab", "doppel", "stopfen", "tropf"):
+            M = M @ verschiebe(0, 2.6 if self.typ.key in ("gasab", "doppel") else 2.1, 0)
         elif self.typ.key == "trichter":
             M = M @ verschiebe(0, 7.15, 0) @ drehe("x", math.pi)
         elif self.typ.key == "kuehler":
@@ -217,7 +223,7 @@ class Strahl:
 
 class Partikel:
     """Freie Teilchen im Raum: Dampf, Funken, Tropfen, Pulver, Schaumflocken."""
-    ART = {"dampf": 0, "funke": 1, "tropfen": 2, "korn": 3, "schaum": 4, "rauch": 5, "schwaden": 7}
+    ART = {"dampf": 0, "funke": 1, "tropfen": 2, "korn": 3, "schaum": 4, "rauch": 5, "schwaden": 7, "schliere": 8}
 
     def __init__(self, n=6000):
         self.n, self.z = n, np.random.default_rng(1)
@@ -267,6 +273,19 @@ class Partikel:
             w[unten, 5] += w[unten, 5] / a * schub
             w[:, 6] += (0.75 + 0.10 * w[:, 6]) * dt
             q[sw] = w
+        sl = art == 8
+        if sl.any():                                      # farbloses Gas: leichtes steigt auf, schweres sinkt über den Rand
+            w = q[sl]
+            m = len(w)
+            w[:, 3] *= math.exp(-dt * 1.2)
+            w[:, 5] *= math.exp(-dt * 1.2)
+            w[:, 4] += (w[:, 15] - w[:, 4]) * min(1.0, dt * 1.6)
+            w[:, 3] += self.z.normal(0, 13, m) * dt
+            w[:, 5] += self.z.normal(0, 13, m) * dt
+            unten = w[:, 1] < w[:, 6]
+            w[unten, 4] = np.maximum(w[unten, 4], 0)
+            w[:, 6] += 0.55 * dt
+            q[sl] = w
         sf = art == 4
         if sf.any():                                      # Schaum quillt, rutscht am Glas hinunter und breitet sich aus
             w = q[sf]
@@ -305,7 +324,12 @@ class Labor:
         self.fallend = []                                 # (Restzeit, Portion, Ziel, Ort lokal, Quelle)
         self.partikel = Partikel()
         self.pfuetzen = []                                # [x, z, ml, Farbe]
+        self.schlaeuche = []                              # leitung.Schlauch
+        self.schlauchnr = 0
+        self.tempo = 1.0
+        self.gase_zeigen = True                           # Schlieren und Formeln über Gasquellen
         self.requisiten = []                              # Flasche, Löffel, Pipette während einer Animation
+        self.gaszeichen = []                              # aufsteigende Formeln über Gasquellen: [Ort, Tempo, Alter, Leben, Text, giftig]
         self.scherben = []                                # [Ort, Tempo, Drehung, Drehachse, Größe, Form, ruht]
         self.scherben_stand = 0
         self.feuerbaelle = []                             # [Ort, Alter, Größe, Farbe]
@@ -337,6 +361,7 @@ class Labor:
         if g in self.geraete:
             self.geraete.remove(g)
         self.straehle.pop(g.nr, None)
+        self.schlaeuche = [s for s in self.schlaeuche if s.a.g is not g and s.b.g is not g]
         self.ablaeufe = [a for a in self.ablaeufe if g not in getattr(a, "beteiligt", ())]
         for a in self.geraete:
             if a.hand is not None and not any(a in getattr(b, "beteiligt", ()) for b in self.ablaeufe):
@@ -357,11 +382,15 @@ class Labor:
         kind.dreh = 0.0
         if "heben" in kind.werte:
             kind.werte["heben"] = kind.werte["kipp"] = 0.0
+        if kind.typ.key in leitung.STOPFEN_TYPEN:
+            leitung.ausrichten(self, kind)
         self.lagen()
 
     def stecke(self, kind, eltern, name=None, art=None):
         """Verbindet mit dem ersten freien passenden Anschluss."""
         for i, a in enumerate(eltern.typ.anschluesse):
+            if a.art == "ns" and a.name == "Schliff" and self.schlauch_an(eltern, "rohr") is not None:
+                continue
             if a.art in kind.typ.stecker and not self.belegt(eltern, i) and (name is None or a.name == name) and (art is None or a.art == art):
                 self.verbinden(kind, eltern, i)
                 return True
@@ -374,6 +403,34 @@ class Labor:
         kind.eltern.kinder.remove(kind)
         kind.eltern, kind.platz = None, -1
         kind.x, kind.z = float(M[0, 3]), float(M[2, 3])
+
+    # ------------------------------------------------------------------ Schläuche
+    def schlauch(self, g, q, art_a=None, art_b=None):
+        """Schlauch von g nach q legen. Rückgabe: Schlauch oder ein Text mit dem Grund, warum es nicht geht."""
+        return leitung.verbinde(self, g, q, art_a, art_b)
+
+    def schlauch_an(self, g, art=None):
+        """Erster Schlauch an diesem Gerät (und Anschluss) oder None."""
+        return next((s for s in self.schlaeuche if any(e.g is g and art in (None, e.art) for e in (s.a, s.b))), None)
+
+    def schlaeuche_von(self, g):
+        """Alle Schläuche, die an diesem Gefäß oder seinem Stopfen hängen."""
+        return [s for s in self.schlaeuche if any(e.g is g or e.g.eltern is g for e in (s.a, s.b))]
+
+    def dicht(self, g):
+        """Sitzt auf jedem Schliff etwas, durch das kein Gas frei entweicht?"""
+        ns = [i for i, a in enumerate(g.typ.anschluesse) if a.art == "ns"]
+        if not ns or not g.kinder:
+            return False
+        for i in ns:
+            k = next((q for q in g.kinder if q.platz == i), None)
+            if k is None:
+                return False
+            if k.typ.key in ("stopfen", "tropf"):
+                continue
+            if k.typ.key not in leitung.STOPFEN_TYPEN or self.schlauch_an(k, "kurz") is None:
+                return False
+        return True
 
     def passende(self, kind):
         """Freie Anschlüsse, auf die das Gerät passt: (Eltern, Nummer, Weltpunkt)."""
@@ -391,6 +448,8 @@ class Labor:
             for i, a in enumerate(g.typ.anschluesse):
                 if a.art not in kind.typ.stecker or self.belegt(g, i):
                     continue
+                if a.art == "ns" and a.name == "Schliff" and self.schlauch_an(g, "rohr") is not None:
+                    continue                              # in der Öffnung steckt schon ein Glasrohr
                 if a.art == "flaeche" and kind.typ.key == "kolbenprober":
                     continue
                 if a.art in ("sonde", "bad") and g.wurzel().typ.key == kind.typ.key:
@@ -461,6 +520,12 @@ class Labor:
                     probe.add(ion, z * 0.25 * v / 1000)
                 lokal = probe.farbe()
         i.zugeben(stoffe, t)
+        if vorher > 1 and menge > 0.005 and "CO3" in i.n:
+            p = portion
+            if not isinstance(p, Inhalt):
+                p = Inhalt(t, 0.0)
+                p.n = dict(stoffe)
+            reaktionen.aufschaeumen(i, p)
         b.farbe_alt = i.farbe()
         if b.stroem.hoch == 0.0 or vorher < 1.0:
             b.stroem.pegel(g.typ.form.hoehe(max(i.volumen(), 0.2)))
@@ -534,6 +599,7 @@ class Labor:
     def schritt(self, dt, tempo=1.0):
         """dt: sichtbare Zeit in s, tempo: Zeitraffer für Chemie, Wärme und Ausfluss."""
         self.zeit += dt
+        self.tempo = tempo
         self.laborzeit += dt * tempo
         self.bild_nr += 1
         self.blitz = max(0.0, self.blitz - dt * 3)
@@ -558,6 +624,10 @@ class Labor:
                 self._gefaess(g, dt, tempo)
             else:
                 self._geraet(g, dt, tempo)
+        for s in list(self.schlaeuche):
+            if s in self.schlaeuche:
+                s.schritt(self, dt, tempo)
+        self._freie_rohre(dt, tempo)
         self._nachbarn(dt, tempo)
         self._scherben_fallen(dt)
         for f in self.feuerbaelle:
@@ -574,6 +644,11 @@ class Labor:
             else:
                 s.ende = -1.0
         self.partikel.schritt(dt)
+        for q in self.gaszeichen:
+            q[0] = q[0] + q[1] * dt
+            q[0][1] = max(q[0][1], 0.8)
+            q[2] += dt
+        self.gaszeichen = [q for q in self.gaszeichen if q[2] < q[3]]
         self.messzeit += dt
         if self.messzeit > 0.5:
             self.messzeit = 0.0
@@ -637,6 +712,7 @@ class Labor:
         gase = sum(x > 0.01 for x in b.kopf.values()) > 1     # zwei Gase können miteinander reagieren
         rege = i.aktiv or w or i.brand or i.feuer > 0 or gase or abs(i.t - RAUM) > 0.3
         aktiv = i.n and (rege or self.bild_nr % 6 == g.nr % 6)
+        vorher = sum(b.kopf.values())
         farbe_vor = i.farbe() if i.n else None
         if aktiv or not i.n:
             faktor = 1 if rege else 6
@@ -660,8 +736,9 @@ class Labor:
             self.partikel.neu("rauch", p + [0, 1, 0], self.z.normal(0, 2, 3) + [0, 12, 0], 0.6, 3.0, (0.9, 0.9, 0.9), 0.35)
         dunst = dict(i.dunst)
         i.dunst.clear()
-        self._gasweg(g, gas, dt, tempo, dunst)
+        self._gasweg(g, gas, dt, tempo, dunst, sum(b.kopf.values()) - vorher)
         self._gasflamme(g, gas, dt, tempo)
+        self._gasabgabe(g, gas, dunst, dt, tempo)
         self._schwaden(g, sum(gas.values()) + sum(dunst.values()), dt)
         self._dampfweg(g, dampf, dt, tempo)
         self._ausfluss(g, dt, tempo)
@@ -747,13 +824,36 @@ class Labor:
             oben = q[:, 1] > H - q[:, 3] * 0.6
             if oben.any():
                 b.welle = min(1.0, b.welle + 0.004 * oben.sum())
+                self._oberflaeche(g, q[oben], H)
             b.blasen = q[~oben]
+        if len(b.film):
+            b.film[:, 3] += dt
+            b.film[:, :2] += self.z.normal(0, 1.6, (len(b.film), 2)) * dt + (b.film[:, :2] - b.film[:, :2].mean(0)) * min(0.8 * dt, 0.1)
+            r = np.hypot(b.film[:, 0], b.film[:, 1])
+            rm = max(0.05, float(form.radius(form.hoehe(v + i.v_stuecke()))) - 0.12)
+            b.film[:, :2] *= np.minimum(1.0, rm / np.maximum(r, 1e-6))[:, None]
+            b.film = b.film[b.film[:, 3] < b.film[:, 4]] if v > 0.3 else b.film[:0]
         halt = min(1.0, i.c("Tensid") / 0.004)
         b.schaum *= math.exp(-dt / (0.9 + 70 * halt)) if b.kohle < 0.5 else 1.0
         if b.schaum < 0.02:
             b.schaum = 0.0
         nass = 1.0 if i.siedet > 0.05 and b.kohle < 0.5 else 0.0
         b.kondens += (min(1.0, nass + max(0, (i.t - 65) / 60) * (1 if v > 1 and b.kohle < 0.5 else 0)) - b.kondens) * dt * 0.12
+
+    def _oberflaeche(self, g, q, H):
+        """Aufgestiegene Blasen sitzen kurz an der Oberfläche und platzen, dabei springen feine Tröpfchen hoch."""
+        b, form = g.bild, g.typ.form
+        if b.kohle > 0.5:
+            return
+        n = min(len(q), 260 - len(b.film))
+        if n > 0:
+            b.film = np.vstack([b.film, np.c_[q[:n, 0] + self.z.normal(0, 0.35, n), q[:n, 2] + self.z.normal(0, 0.35, n), q[:n, 3] * 1.15, np.zeros(n), self.z.uniform(0.15, 1.1, n)].astype(np.float32)])
+        if len(q) > 2 and self.z.uniform() < 0.05 * len(q) and form.y1 - H > 0.6:
+            p = q[self.z.integers(len(q))]
+            f = np.exp(-np.array(g.inhalt.gussfarbe()) * 0.4)
+            hoch = min(75.0, 22 * math.sqrt(form.y1 - H))
+            self.partikel.neu("tropfen", (g.M @ np.array([p[0], H + 0.05, p[2], 1.0]))[:3], self.z.normal(0, 5, 3) * [1, 0, 1] + [0, self.z.uniform(0.4, 1) * hoch, 0], self.z.uniform(0.03, 0.06), 1.0, f, 0.8,
+                              g.M[1, 3] + H)
 
     def blubbern(self, g, ml, quelle, radius=0.10):
         """Neue Blasen im Gefäß. quelle: 'stuecke', 'ueberall', 'boden' oder ein Punkt (x, y, z)."""
@@ -789,7 +889,7 @@ class Labor:
         rad = radius * np.exp(self.z.normal(0, 0.35, n))
         b.blasen = np.vstack([b.blasen, np.c_[P, rad, 11 + 60 * rad].astype(np.float32)])
 
-    def _gasweg(self, g, gas, dt, tempo, dunst=None):
+    def _gasweg(self, g, gas, dt, tempo, dunst=None, verbraucht=0.0):
         i, b, form = g.inhalt, g.bild, g.typ.form
         ml = sum(gas.values())
         b.gasrate += (ml / max(dt, 1e-6) - b.gasrate) * min(1, dt * 3)
@@ -831,36 +931,31 @@ class Labor:
             b.kopf[k] = min(1.0, b.kopf.get(k, 0.0) + x / luftraum)
         for k in GIFTIG:
             self._giftnotiz(g, k, gas.get(k, 0.0) + (dunst or {}).get(k, 0.0))
+        dicht = self.dicht(g)
         for k, x in gas.items():
-            for a in b.kopf:
-                b.kopf[a] *= max(0.0, 1 - x / luftraum)
+            if not dicht:                                 # im offenen Gefäß verdrängt das neue Gas, was vorher da war
+                for a in b.kopf:
+                    b.kopf[a] *= max(0.0, 1 - x / luftraum)
             b.kopf[k] = min(1.0, b.kopf.get(k, 0.0) + min(1.0, x / luftraum))
-        ab = g.kind("gasab")
-        if ab is not None:
-            if ml > 0:
-                self._schlauch(ab, {k: a * ml for k, a in b.kopf.items()} | {"Luft": max(0.0, 1 - sum(b.kopf.values())) * ml}, dt, tempo)
-        elif g.verschlossen():
-            g.werte["druck"] = g.werte.get("druck", 0.0) + ml / luftraum + (0.12 * dt * tempo if i.siedet > 0.1 else 0)
-            if g.werte["druck"] > 0.6:
-                g.werte["druck"] = 0.0
-                s = g.kind("stopfen")
-                if s is not None:
-                    self.notiz("Der Stopfen fliegt heraus!", "Der Druck im geschlossenen Gefäß wurde zu groß. Nie ein verschlossenes Gefäß erhitzen oder Gas darin entwickeln.", g, "warnung")
-                    self.ablaeufe.append(Wegfliegen(s, self))
-                    b.kopf.clear()
-        else:
-            offen = 90 if ml < 1e-6 else 400              # Gas entweicht langsam aus dem offenen Gefäß
-            brennt = i.feuer > 0 or i.brand or b.mundflamme is not None
-            for k in list(b.kopf):
-                rho = GASE[k][2]
-                tau = offen * (0.25 if rho < 0.5 else 0.6 if rho < 1.1 else 2.0 if k == "CO2" else 1.0) * max(1.0, 2.0 / max(form.rand, 0.4))
-                if k in DAMPF:                            # stellt sich nach dem Dampfdruck ein
-                    tau = 20.0
-                if brennt:                                # Auftrieb der Flamme zieht frische Luft nach
-                    tau = min(tau, 2.0)
-                b.kopf[k] *= math.exp(-dt * tempo / tau)
-                if b.kopf[k] < 0.002:
-                    del b.kopf[k]
+        if dicht:
+            self._druck(g, gas | (dunst or {}), ml + sum((dunst or {}).values()), luftraum, verbraucht, dt * tempo)
+            return
+        b.luft_alt = None
+        g.werte["druck"] = 0.0
+        if g.kind(*leitung.STOPFEN_TYPEN) is not None:
+            return
+        offen = 90 if ml < 1e-6 else 400              # Gas entweicht langsam aus dem offenen Gefäß
+        brennt = i.feuer > 0 or i.brand or b.mundflamme is not None
+        for k in list(b.kopf):
+            rho = GASE[k][2]
+            tau = offen * (0.25 if rho < 0.5 else 0.6 if rho < 1.1 else 2.0 if k == "CO2" else 1.0) * max(1.0, 2.0 / max(form.rand, 0.4))
+            if k in DAMPF:                            # stellt sich nach dem Dampfdruck ein
+                tau = 20.0
+            if brennt:                                # Auftrieb der Flamme zieht frische Luft nach
+                tau = min(tau, 2.0)
+            b.kopf[k] *= math.exp(-dt * tempo / tau)
+            if b.kopf[k] < 0.002 and gas.get(k, 0.0) + (dunst or {}).get(k, 0.0) <= 0:
+                del b.kopf[k]
 
     def _giftnotiz(self, g, k, ml):
         i = g.inhalt
@@ -870,13 +965,114 @@ class Labor:
                 i.gemeldet.add("gift:" + k)
                 self.notiz(f"Giftiges Gas: {GASE[k][0]}", f"{GASE[k][1]} ist {GIFTIG[k]}. In echt nur im Abzug und nie zu Hause.", g, "warnung")
 
-    def _schlauch(self, ab, gas, dt, tempo):
-        """Gas läuft durch Stopfen und Schlauch ins Ziel."""
-        if ab.ziel is not None:
-            self.gas_zufuehren(ab.ziel, gas, tempo)
+    def _druck(self, g, gas, ml, luftraum, verbraucht, zdt):
+        """Überdruck in einem geschlossenen Gefäß (in Atmosphären): neues Gas, Wärme, Wasserdampf, gelöste Gase, geänderter Gasraum."""
+        i, b = g.inhalt, g.bild
+        p = 1.0 + g.werte.get("druck", 0.0)
+        warm = RAUM + (i.t - RAUM) * 0.7                  # der Gasraum bleibt kühler als die Flüssigkeit
+        dampf = math.exp(13.7 - 5120.0 / (273.15 + min(warm + 10.0, 110.0))) * (1.0 if i.v_wasser() > 0.5 else 0.0) if i.t > 30 else 0.0
+        if b.luft_alt is not None:
+            v0, t0, d0 = b.luft_alt
+            if g.kind("tropf") is None:                   # durch den Tropftrichter gleicht sich der Raum aus
+                p *= v0 / luftraum
+            p = p * (273.15 + warm) / (273.15 + t0) + dampf - d0 + min(verbraucht, 0.0)
+        b.luft_alt = (luftraum, warm, dampf)
+        p += ml / luftraum
+        if i.v_wasser() > 0.5 and i.t < 45:               # lösliche Gase verschwinden im Wasser, dabei entsteht Unterdruck
+            for k in list(b.kopf):
+                if (k in reaktionen.GAS_LOESEN or k == "CO2") and gas.get(k, 0.0) <= 0:
+                    x = b.kopf[k] * luftraum * (1 - math.exp(-zdt * (0.25 if k in ("NH3g", "HCl") else 0.03)))
+                    weg = (x - i.gas_einleiten(k, x)) / luftraum
+                    b.kopf[k] -= weg
+                    p -= weg
+        s = self.schlaeuche_von(g)
+        if i.siedet > 0.05:
+            p = max(p, 1.0)                               # der Dampf füllt den Raum, den das verdampfte Wasser freigibt
+            if not any(q.klemme > 0.02 for q in s):
+                p += 0.12 * zdt
+        g.werte["druck"] = max(-0.97, p - 1.0)
+        if g.werte["druck"] > 0.6:
+            s = g.kind("stopfen", *leitung.STOPFEN_TYPEN)
+            if s is not None:
+                g.werte["druck"] = 0.0
+                b.luft_alt = None
+                self.notiz("Der Stopfen fliegt heraus!", "Der Druck im geschlossenen Gefäß wurde zu groß. Nie ein verschlossenes Gefäß erhitzen oder Gas darin entwickeln.", g, "warnung")
+                self.ablaeufe.append(Wegfliegen(s, self))
+                b.kopf.clear()
 
-    def gas_zufuehren(self, z, gas, tempo=1.0, tief=0.9):
-        """Gas (dict in ml) strömt in ein Gefäß oder einen Kolbenprober."""
+    def gas_nehmen(self, z, ml):
+        """Nimmt ml Gas aus dem Gasraum eines Gefäßes, aus dem Kolbenprober oder aus der Luft (z = None)."""
+        if z is None:
+            return {"Luft": ml}
+        if z.inhalt is None:
+            da = sum(z.gas.values())
+            f = min(1.0, ml / da) if da > 1e-9 else 0.0
+            aus = {k: x * f for k, x in z.gas.items()}
+            z.gas = {k: x * (1 - f) for k, x in z.gas.items() if x * (1 - f) > 1e-6}
+            z.werte.pop("voll", None)
+            return {k: x for k, x in aus.items() if x > 0}
+        kopf, raum = z.bild.kopf, max(z.typ.form.voll - z.inhalt.volumen(), 2.0)
+        p = 1.0 + z.werte.get("druck", 0.0) if self.dicht(z) else 1.0
+        aus = {}
+        for k in list(kopf):
+            a = min(1.0, kopf[k] / max(p, 0.05))
+            aus[k] = a * ml
+            kopf[k] = max(0.0, kopf[k] - aus[k] / raum)
+        s = sum(aus.values())
+        if s > ml:
+            aus = {k: x * ml / s for k, x in aus.items()}
+        aus["Luft"] = max(0.0, ml - sum(aus.values()))
+        if self.dicht(z):
+            z.werte["druck"] = z.werte.get("druck", 0.0) - ml / raum
+        return aus
+
+    def gas_frei_im_raum(self, g, ort, gas, quelle):
+        """Gas strömt aus einem Rohrende in den Raum."""
+        b = quelle if hasattr(quelle, "zeichenrest") else g
+        if not hasattr(b, "zeichenrest"):
+            b.zeichenrest = 0.0
+        da = {k: x for k, x in gas.items() if k != "Luft" and x > 0}
+        if da:
+            dt = 1 / 30
+            self.gas_zeigen(b, ort, 0.3, {k: x / dt / max(self.tempo, 1.0) for k, x in da.items()}, dt)
+            self._farbwolke(ort, da, sum(gas.values()))
+
+    def _farbwolke(self, ort, gas, ml):
+        """Farbiges Gas quillt aus einer Rohrspitze."""
+        ab = sum(np.array(GASE[k][3]) * x for k, x in gas.items()) / max(ml, 1e-9)
+        if float(np.sum(ab)) > 0.03 and self.z.uniform() < 0.5:
+            f = np.exp(-ab / float(np.sum(ab)) * 1.75) * 0.80 + 0.06
+            self.partikel.neu("schwaden", np.array(ort), self.z.normal(0, 3, 3) + [0, 6, 0], 0.5, self.z.uniform(2.5, 4.5), f, min(0.4, 0.1 + 0.3 * float(np.sum(ab))), 0.0, 12.0)
+
+    def _freie_rohre(self, dt, tempo):
+        """Langes Rohr ohne Schlauch: Gasdruck im Kolben spritzt die Flüssigkeit heraus (Spritzflasche)."""
+        for g in self.geraete:
+            z = g.eltern
+            if g.typ.key != "doppel" or z is None or z.inhalt is None or not self.dicht(z) or self.schlauch_an(g, "lang") is not None:
+                continue
+            o = (g.M @ np.array([-3.45, 5.6, 0, 1.0]))[:3]
+            raum = max(z.typ.form.voll - z.inhalt.volumen(), 2.0)
+            h = z.werte.get("druck", 0.0) * leitung.ATM
+            if z.inhalt.volumen() < 3:                    # Spitze frei: Das Gas entweicht
+                if h > 0:
+                    self.gas_frei_im_raum(g, o, self.gas_nehmen(z, h / leitung.ATM * raum * 0.5), g)
+                continue
+            D = h + z.pegel_welt() - o[1]
+            if D > 0.05:
+                ml = min(3.0 * math.sqrt(D) * dt * tempo, 0.7 * D * raum / leitung.ATM, z.inhalt.volumen())
+                p = z.inhalt.entnehmen(ml, "unten")
+                self._auslauf(g, o, -g.M[:3, 0] * min(60.0, 8 * math.sqrt(D)), p, ml, dt, ml / max(dt * tempo, 1e-6))
+
+    def _dampfziel(self, g):
+        """Gerät, in das der Dampf eines siedenden Kolbens durch den Schlauch gelangt: (offen, Ziel)."""
+        for s in self.schlaeuche_von(g):
+            for e, f in ((s.a, s.b), (s.b, s.a)):
+                if e.gefaess is g and e.art == "kurz":
+                    return s.klemme > 0.02, f.gefaess
+        return True, None
+
+    def gas_zufuehren(self, z, gas, tempo=1.0, tief=0.9, ort=None, taucht=True):
+        """Gas (dict in ml) strömt in ein Gefäß oder einen Kolbenprober. ort: Rohrspitze im Gefäß, taucht: steckt sie in der Flüssigkeit?"""
         ml = sum(gas.values())
         if z.typ.key == "kolbenprober":
             frei = 100.0 - sum(z.gas.values())
@@ -889,12 +1085,15 @@ class Labor:
         elif z.inhalt is not None:
             form = z.typ.form
             v = z.inhalt.volumen()
-            if v > 3:
+            if v > 3 and taucht:
                 r = min(0.45 * form.rmax, 1.2)
-                self.blubbern(z, min(ml, 2.0) if tempo <= 2 else min(ml / tempo * 2, 2.0), (r, form.y0 + tief, 0), 0.13)
+                self.blubbern(z, min(ml, 2.0) if tempo <= 2 else min(ml / tempo * 2, 2.0), (r, form.y0 + tief, 0) if ort is None else tuple(ort), 0.13)
             raum = max(form.voll - v, 2.0)
-            rest = {k: z.inhalt.gas_einleiten(k, x) for k, x in gas.items()}
+            rest = {k: z.inhalt.gas_einleiten(k, x) for k, x in gas.items()} if taucht else dict(gas)
             frisch = min(1.0, sum(rest.values()) / raum)
+            if self.dicht(z):
+                z.werte["druck"] = z.werte.get("druck", 0.0) + sum(rest.values()) / raum
+                frisch = 0.0
             for k in z.bild.kopf:                         # das neue Gas verdrängt, was im Gefäß war
                 z.bild.kopf[k] *= 1 - frisch
             for k, x in rest.items():
@@ -938,12 +1137,19 @@ class Labor:
                     o = (auf.M @ np.array([0, -2.0, 0, 1.0]))[:3]
                     self.partikel.neu("tropfen", o, (0, 0, 0), 0.16, 2, (0.8, 0.9, 1), 0.6, g.pegel_welt())
             return
-        ab = g.kind("gasab")
+        ab = g.kind(*leitung.STOPFEN_TYPEN)
         if ab is not None:
-            z = ab.ziel
-            if z is not None and z.inhalt is not None and mol > 0 and i.siedet > 0.05:
+            offen, z = self._dampfziel(g)
+            if mol <= 0 or i.siedet <= 0.05:
+                return
+            if z is not None and z.inhalt is not None and offen:
                 z.inhalt.zugeben({k: x for k, x in dampf.items()}, 60)
                 z.inhalt.waerme(mol * 40700)
+            elif z is None and not self.dicht(g) and g.hals_kind() is ab:
+                self._dampfwolke((ab.M @ np.array([3.5, 5.0, 0, 1.0]))[:3], mol, dt)
+            else:                                         # staut sich im Kolben und schlägt sich dort nieder
+                for k, x in dampf.items():
+                    i.add(k, x)
             return
         if mol > 0 and not g.verschlossen():
             b.dampf += mol
@@ -1013,11 +1219,12 @@ class Labor:
                 best, hoch = g, m[1]
         return best
 
-    def _auslauf(self, g, ort, v0, portion, ml, dt, rate):
+    def _auslauf(self, g, ort, v0, portion, ml, dt, rate, ziel=None):
         """Portion verlässt die Öffnung: Strahl oder Tropfen, landet nach der Fallzeit im Ziel oder auf dem Tisch."""
         if not portion.n:
             return
-        ziel = g.eltern if g.eltern is not None and g.eltern.inhalt is not None and g.eltern.typ.anschluesse[g.platz].art == "ns" else None
+        if ziel is None and g.eltern is not None and g.eltern.inhalt is not None and g.eltern.typ.anschluesse[g.platz].art == "ns" and g.typ.key != "doppel":
+            ziel = g.eltern
         if ziel is None:
             # Landepunkt am Rand möglicher Ziele: Flugbahn grob auf halber Höhe prüfen
             for t in (0.0, 0.06, 0.12):
@@ -1055,9 +1262,10 @@ class Labor:
                 g.tropfrest = 0.0
                 g.tropfen = None
             return
-        s = self.straehle.get(g.nr)
+        nr = g.nr if isinstance(g, Geraet) else ("schlauch", g.nr)
+        s = self.straehle.get(nr)
         if s is None or s.ende >= 0:
-            s = self.straehle[g.nr] = Strahl(ort, v0, y, ab, 0.1)
+            s = self.straehle[nr] = Strahl(ort, v0, y, ab, 0.1)
         s.lebt, s.ort, s.v, s.ziel_y, s.rate = True, ort, v0, y, rate
         s.farbe = tuple(np.array(s.farbe) * 0.8 + np.array(ab) * 0.2)
         s.trueb, s.trueb_farbe = tr, tf
@@ -1075,9 +1283,7 @@ class Labor:
                 continue
             _t, p, ziel, lokal, quelle, land = e
             if ziel is not None and ziel in self.geraete:
-                if quelle is not None and quelle.typ.key == "buerette":
-                    ziel.zulauf += p.volumen()
-                elif quelle is not None and quelle.typ.key == "tropf":
+                if isinstance(quelle, Geraet) and quelle.typ.key in ("buerette", "tropf"):
                     ziel.zulauf += p.volumen()
                 self.einbringen(ziel, p, ort=lokal, tempo=-30.0 if p.volumen() > 0.2 else -20.0)
             elif ziel is None:
@@ -1115,7 +1321,7 @@ class Labor:
         if q[0] > 0:
             return
         g.pruefen = None
-        neu = {k for k in i.gemeldet - q[1] if not k.startswith(("gift:", "sperre:"))}
+        neu = {k for k in i.gemeldet - q[1] if not k.startswith(("gift:", "sperre:", "anzeige:"))}
         stoffe = [k for k in i.n if k != "O2aq" and (k in FEST or i.n[k] > 1e-7)]
         if g.sperre or i.brand or i.feuer > 0:
             return
@@ -1192,6 +1398,63 @@ class Labor:
     def _russ(self, ort, st):
         self.partikel.neu("rauch", ort + self.z.normal(0, 0.4, 3), self.z.normal(0, 2, 3) + [0, 17, 0], 0.7, self.z.uniform(2.0, 3.4), (0.05, 0.05, 0.055), 0.40 * st)
 
+    def austritt(self, g):
+        """Wo Gas das Gefäß verlässt: (Ort, Radius) oder None, wenn alles dicht ist."""
+        auf = g.hals_kind()
+        if auf is None or auf.typ.key in ("trichter", "thermometer"):
+            return g.mund(), g.typ.form.rand
+        for k in g.kinder:                                # freies Glasrohr im Stopfen
+            if k.typ.key in leitung.STOPFEN_TYPEN and self.schlauch_an(k, "kurz") is None and not self.dicht(g):
+                return (k.M @ np.array([3.5, 5.0, 0, 1.0]))[:3], 0.3
+        return None
+
+    def _gasabgabe(self, g, gas, dunst, dt, tempo):
+        """Entstehende Gase zählen, im Journal erklären und über der Öffnung sichtbar machen."""
+        b, i = g.bild, g.inhalt
+        zeit = max(dt * tempo, 1e-6)
+        for k in {*b.abgabe, *gas, *dunst}:
+            if k == "Luft" or k in DAMPF:
+                continue
+            ml = gas.get(k, 0.0) + dunst.get(k, 0.0)
+            r = b.abgabe.get(k, 0.0)
+            r += (ml / zeit - r) * min(1.0, dt * 2.0)
+            b.gesamt[k] = b.gesamt.get(k, 0.0) + ml
+            if ml <= 0 and r < 0.004:
+                b.abgabe.pop(k, None)
+            else:
+                b.abgabe[k] = r
+            if b.gesamt[k] > 1.5 and k in reaktionen.GASHINWEIS and "anzeige:" + k not in i.gemeldet:
+                i.gemeldet.add("anzeige:" + k)
+                self.notiz(f"{GASE[k][0]} entweicht", reaktionen.GASHINWEIS[k], g, "hinweis")
+        rate = {k: r for k, r in b.abgabe.items() if r > 0.015}
+        aus = self.austritt(g) if rate else None
+        if aus is None or i.feuer > 0 or b.mundflamme is not None or i.brand:
+            return
+        self.gas_zeigen(b, aus[0], aus[1], rate, dt)
+
+    def gas_zeigen(self, b, ort, r, rate, dt, richtung=(0.0, 0.0, 0.0)):
+        """Schlieren farbloser Gase und die Formel als aufsteigendes Zeichen. rate: Gas -> ml/s."""
+        ges = sum(rate.values())
+        if len(self.gaszeichen) > 60 or ges <= 0 or not self.gase_zeigen:
+            return
+        k = max(rate, key=rate.get)
+        rho = GASE[k][2]
+        auftrieb = 17.0 if rho < 0.3 else 11.0 if rho < 1.0 else 4.5 if rho < 1.4 else -3.5
+        b.zeichenrest += dt * min(1.6, 0.35 + 0.45 * math.sqrt(ges))
+        if b.zeichenrest > 1:
+            b.zeichenrest = 0.0
+            w = self.z.uniform(0, 6.28)
+            q = np.array(ort) + [math.cos(w) * r * 0.5, 0.6, math.sin(w) * r * 0.5]
+            v = np.array([math.cos(w) * (1.0 if rho < 1.4 else 4.0), 5.5 if rho < 0.3 else 4.0 if rho < 1.4 else 1.0, math.sin(w) * (1.0 if rho < 1.4 else 2.0)]) + np.array(richtung) * 4
+            self.gaszeichen.append([q, v, 0.0, 2.6, GASE[k][1], k in GIFTIG])
+        if sum(GASE[k][3]) > 0:                           # farbige Gase zeigt _schwaden
+            return
+        n = self.z.poisson(dt * min(17.0, 3 + 8 * math.sqrt(ges)))
+        for _ in range(int(n)):
+            w, q = self.z.uniform(0, 6.28), math.sqrt(self.z.uniform()) * r * 0.8
+            v = np.array([math.cos(w), 0, math.sin(w)]) * self.z.uniform(0.3, 1.2 if rho < 1.4 else 7.0) + [0, self.z.uniform(4, 9), 0] + np.array(richtung) * 9
+            self.partikel.neu("schliere", np.array(ort) + [q * math.cos(w), 0.2, q * math.sin(w)], v, 0.45 + 0.12 * min(r, 3.0), self.z.uniform(1.6, 2.8), (0.80, 0.90, 1.0), 0.34, 0.0, auftrieb)
+
     def _schwaden(self, g, ml, dt):
         """Farbige Gase quellen sichtbar aus der Öffnung."""
         b, form = g.bild, g.typ.form
@@ -1206,7 +1469,7 @@ class Labor:
         kraft = float(ab.sum())
         if kraft < 0.02:
             return
-        b.schwaden += dt * (1.2 + min(ml / max(dt, 1e-6) * 0.25, 26)) * min(1.0, kraft * 1.6)
+        b.schwaden += dt * (1.2 + min(ml / max(dt, 1e-6) * 0.9, 30)) * min(1.0, kraft * 2.2)
         n = min(int(b.schwaden), 4)
         b.schwaden -= n
         if n <= 0:
@@ -1217,7 +1480,7 @@ class Labor:
         for _ in range(n):
             w, q = self.z.uniform(0, 6.28), math.sqrt(self.z.uniform()) * form.rand * 0.8
             aus = R @ np.array([math.cos(w), 0, math.sin(w)])
-            v = aus * self.z.uniform(2, 6) + [0, self.z.uniform(3, 7) + 9 * warm, 0]
+            v = aus * self.z.uniform(1.5, 5) + [0, self.z.uniform(6, 12) + 9 * warm, 0]
             self.partikel.neu("schwaden", mund + R @ np.array([q * math.cos(w), 0.1, q * math.sin(w)]), v, 0.5 + 0.2 * form.rand, self.z.uniform(3.5, 6.5), f, min(0.42, 0.10 + 0.35 * kraft),
                               0.0, max(0.0, (rho / max(sum(b.kopf.values()), 1e-6) - 1.2) * 9.0) * (1 - 0.7 * warm))
 
@@ -1806,7 +2069,8 @@ class Labor:
                 d["kathode"] = g.kathode
             aus.append(d)
         da = {k for g in self.geraete for k in [*(g.inhalt.n if g.inhalt is not None else ()), *(g.bild.kopf if g.inhalt is not None else ()), *g.gas]}
-        return {"format": 1, "stoffe": formel.benutzt(da), "geraete": aus, "laborzeit": round(self.laborzeit, 1), "journal": self.journal[-100:]}
+        da |= {k for s in self.schlaeuche for k in (*s.inhalt.n, *s.gas)}
+        return {"format": 1, "stoffe": formel.benutzt(da), "geraete": aus, "schlaeuche": [s.als_dict() for s in self.schlaeuche], "laborzeit": round(self.laborzeit, 1), "journal": self.journal[-100:]}
 
     def aus_dict(self, d):
         self.leeren()
@@ -1842,7 +2106,24 @@ class Labor:
             if p is not None and 0 <= e.get("platz", -1) < len(p.typ.anschluesse):
                 g.eltern, g.platz = p, int(e["platz"])
                 p.kinder.append(g)
-            g.ziel = nach.get(e.get("ziel"))
+            g.ziel = nach.get(e.get("ziel")) if g.typ.key == "netzgeraet" else None
+        self.lagen()
+        for e in d.get("geraete", []):                    # bis v1.3 stand der Schlauch als Ziel am Stopfen
+            g, z = nach.get(e["nr"]), nach.get(e.get("ziel"))
+            if g is not None and g.typ.key == "gasab" and z is not None:
+                self.schlauch(g, z)
+        for e in d.get("schlaeuche", []):
+            try:
+                (na, aa, ta), (nb, ab, tb) = e["a"], e["b"]
+                s = leitung.Schlauch(self.schlauchnr + 1, leitung.Ende(nach[na], str(aa), float(ta)), leitung.Ende(nach[nb], str(ab), float(tb)))
+                if aa not in leitung.NAMEN or ab not in leitung.NAMEN:
+                    continue
+                s.aus_dict(e)
+                s.pfad(self)
+            except (KeyError, ValueError, TypeError, AttributeError):
+                continue                                  # Gerät fehlt oder Eintrag ist beschädigt
+            self.schlauchnr += 1
+            self.schlaeuche.append(s)
         self.laborzeit = float(d.get("laborzeit", 0))
         self.journal = [j for j in d.get("journal", []) if isinstance(j, dict) and "titel" in j]
         self.lagen()

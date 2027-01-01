@@ -15,6 +15,7 @@ from chemiebaukasten.chemie import Inhalt, siedepunkt  # noqa: E402
 from chemiebaukasten.geraete import TYPEN  # noqa: E402
 from chemiebaukasten import reaktionen as rk  # noqa: E402
 from chemiebaukasten import formel as fo  # noqa: E402
+from chemiebaukasten import leitung  # noqa: E402
 from chemiebaukasten.labor import Gasprobe, Labor, Schuetteln, umfuellen, zugabe  # noqa: E402
 from chemiebaukasten.stoffe import CHEMIKALIEN, FEST, GRUPPEN, TEILCHEN, chemikalie_portion  # noqa: E402
 from chemiebaukasten.versuche import VERSUCHE, Spieler  # noqa: E402
@@ -824,11 +825,259 @@ class Laborwelt(unittest.TestCase):
             m.schritt(1 / 30)
 
 
+class GaseSehen(unittest.TestCase):
+    """Entstehende Gase müssen im Bild, am Gefäß und im Journal auftauchen."""
+
+    def _mischung(self, *z, sek=40, typ="becher250"):
+        l = Labor()
+        g = l.neu(typ)
+        for s, m, *k in z:
+            l.einbringen(g, chemikalie_portion(s, m, *k)) if CHEMIKALIEN[s].art != "fest" or FEST[next(iter(CHEMIKALIEN[s].teile))].form != "stueck" else zugabe(l, g, s, m, *k)
+        for _ in range(int(sek * 30)):
+            l.schritt(1 / 30)
+        return l, g
+
+    def test_chlor_aus_kleinen_mengen(self):
+        for z, mindestens in (([("kmno4", 0.05), ("hcl", 20, 1.0)], 0.5), ([("kmno4", 0.5), ("hcl", 20, 12.0)], 40), ([("kcr2o7", 1), ("hcl", 20, 12.0)], 15), ([("naclo", 20), ("hcl", 20, 1.0)], 60)):
+            l, g = self._mischung(*z)
+            self.assertGreater(g.bild.gesamt.get("Cl2", 0), mindestens, z)
+            self.assertGreater(g.bild.kopf.get("Cl2", 0), 0, z)
+
+    def test_zu_schwache_saeure_wird_erklaert(self):
+        i = misch(("mno2", 1), ("hcl", 20, 0.1))
+        lauf(i, 5)
+        self.assertEqual(rk.beurteile(i)[0], "Die Säure ist zu schwach")
+
+    def test_bromdampf_und_ammoniak(self):
+        _l, g = self._mischung(("kbr", 5), ("naclo", 20), ("hcl", 20, 1.0))
+        self.assertGreater(g.bild.kopf.get("Br2g", 0), 0.02)
+        _l, g = self._mischung(("nh4cl", 10), ("naoh", 50, 1.0))
+        self.assertGreater(g.bild.gesamt.get("NH3g", 0), 1)
+
+    def test_wasserstoff_wird_angezeigt(self):
+        l, g = self._mischung(("hcl", 80, 3.0), ("zink", 5), sek=12)
+        self.assertGreater(g.bild.abgabe["H2"], 0.5)
+        self.assertTrue(any(q[4] == "H₂" for q in l.gaszeichen))
+        self.assertTrue((l.partikel.aktive()[:, 9] == 8).any(), "keine Schlieren")
+        self.assertEqual(sum(j["titel"] == "Wasserstoff entweicht" for j in l.journal), 1)
+        l.gase_zeigen = False
+        for _ in range(200):
+            l.schritt(1 / 30)
+        self.assertFalse(l.gaszeichen)
+
+    def test_saeure_auf_sodaloesung_schaeumt_sofort(self):
+        l = Labor()
+        g = l.neu("becher250")
+        g.inhalt.zugeben(chemikalie_portion("wasser", 100) | {"Na": 0.1, "CO3": 0.05})
+        co3 = g.inhalt["CO3"]
+        l.einbringen(g, chemikalie_portion("hcl", 20, 1.0))
+        frei = g.inhalt.gas.get("CO2", 0)
+        self.assertGreater(frei, 50)
+        self.assertAlmostEqual(co3 - g.inhalt["CO3"], frei / 24465, delta=1e-4)
+
+    def test_keine_ungeregelten_uebergaenge_in_der_schattierung(self):
+        from chemiebaukasten import schattierung
+        for name, text in vars(schattierung).items():
+            if isinstance(text, str) and "void main" in text:
+                self.assertNotIn("smoothstep(", text, name)
+
+
+class Schlaeuche(unittest.TestCase):
+    def _lauf(self, l, s, tempo=1):
+        for _ in range(int(s * 30)):
+            l.schritt(1 / 30, tempo)
+
+    def _alles(self, l):
+        return (sum(g.inhalt.masse() for g in l.geraete if g.inhalt is not None) + sum(s.inhalt.masse() + sum(w.masse() for w in s.warte if w) for s in l.schlaeuche)
+                + sum(e[1].masse() for e in l.fallend))
+
+    def _heber(self, hoch=12.0, ml=300):
+        l = Labor()
+        a, b = l.neu("becher600", -11), l.neu("becher600", 10)
+        a.werte["heben"] = hoch
+        a.inhalt.zugeben(chemikalie_portion("wasser", ml))
+        l.lagen()
+        return l, a, b, l.schlauch(a, b)
+
+    def test_heber(self):
+        l, a, b, s = self._heber()
+        self._lauf(l, 3)
+        self.assertLess(b.inhalt.volumen(), 0.01, "läuft ohne Ansaugen")
+        m = self._alles(l)
+        self.assertIn("läuft nach", s.ansaugen(l))
+        self._lauf(l, 10)
+        self.assertGreater(b.inhalt.volumen(), 60)
+        self.assertIn("Flüssigkeit", s.status(l))
+        self.assertAlmostEqual(self._alles(l), m, delta=0.02)
+        a.werte["heben"] = 0.0
+        self._lauf(l, 15, 5)
+        self.assertAlmostEqual(a.pegel_welt(), b.pegel_welt(), delta=0.25)
+        self.assertAlmostEqual(self._alles(l), m, delta=0.05)
+
+    def test_heber_laeuft_nicht_aufwaerts_pumpe_schon(self):
+        l, a, b, s = self._heber(0.0)
+        b.werte["heben"] = 15.0
+        l.lagen()
+        self.assertIn("zu hoch", s.ansaugen(l))
+        self._lauf(l, 6)
+        self.assertLess(b.inhalt.volumen(), 1)
+        s.pumpe = 5.0
+        self._lauf(l, 24)
+        self.assertAlmostEqual(b.inhalt.volumen(), 117, delta=6)
+        s.umkehren()
+        self._lauf(l, 20)
+        self.assertLess(b.inhalt.volumen(), 50)           # bis zur Rohrspitze
+
+    def test_klemme_zu(self):
+        l, _a, b, s = self._heber()
+        s.klemme = 0.0
+        self.assertIn("Klemme", s.ansaugen(l))
+        s.pumpe = 5.0
+        self._lauf(l, 3)
+        self.assertLess(b.inhalt.volumen(), 0.01)
+        self.assertIn("Klemme", s.status(l))
+
+    def _gaskolben(self, gramm=14.0, konz=2.0):
+        l = Labor()
+        k = l.neu("erlen250", -20)
+        k.inhalt.zugeben(chemikalie_portion("hcl", 70, konz))
+        l.stuecke_einwerfen(k, "Marmor", gramm / FEST["Marmor"].M)
+        g = l.neu("gasab")
+        l.stecke(g, k)
+        return l, k, g
+
+    def test_zugeklemmter_gaskolben_verliert_den_stopfen(self):
+        l, k, g = self._gaskolben()
+        b = l.neu("becher250", 5)
+        l.lagen()
+        l.schlauch(k, b).klemme = 0.0
+        self._lauf(l, 60, 2)
+        self.assertIsNone(g.eltern)
+        self.assertTrue(any("Stopfen fliegt" in j["titel"] for j in l.journal))
+
+    def test_gas_drueckt_fluessigkeit_hinueber(self):
+        l, k, g = self._gaskolben()
+        w, b, d = l.neu("erlen250", 0), l.neu("becher250", 18), l.neu("doppel")
+        w.inhalt.zugeben(chemikalie_portion("wasser", 180))
+        l.stecke(d, w)
+        l.lagen()
+        s1, s2 = l.schlauch(d, b, "lang"), l.schlauch(g, d, art_b="kurz")
+        self.assertEqual((s1.a.art, s1.b.art, s2.a.art, s2.b.art), ("lang", "rohr", "kurz", "kurz"))
+        m = b.inhalt.volumen() + w.inhalt.volumen()
+        self._lauf(l, 40, 2)
+        self.assertGreater(b.inhalt.volumen(), 130)
+        self.assertAlmostEqual(b.inhalt.volumen() + w.inhalt.volumen(), m, delta=8)
+        self.assertLess(k.werte["druck"], 0.3)
+
+    def test_waschflasche_und_kolbenprober(self):
+        l, k, g = self._gaskolben()
+        w, p, d = l.neu("erlen250", 0), l.neu("kolbenprober", 22), l.neu("doppel")
+        w.inhalt.zugeben(chemikalie_portion("naoh", 150, 1.0))
+        l.stecke(d, w)
+        l.lagen()
+        s1, s2 = l.schlauch(k, w), l.schlauch(w, p)
+        self.assertEqual((s1.b.art, s2.a.art), ("lang", "kurz"))
+        self._lauf(l, 20)
+        self.assertGreater(w.inhalt["CO3"], 1e-3, "Natronlauge nimmt kein CO₂ auf")
+        self.assertLess(p.gas.get("CO2", 0), 25)
+        self.assertIsInstance(l.schlauch(g, p), str)      # alle Anschlüsse belegt
+
+    def test_kolbenprober_nimmt_keine_fluessigkeit(self):
+        l = Labor()
+        a, p = l.neu("becher250", -12), l.neu("kolbenprober", 12)
+        a.inhalt.zugeben(chemikalie_portion("wasser", 200))
+        l.lagen()
+        s = l.schlauch(a, p)
+        s.pumpe = 5.0
+        self._lauf(l, 5)
+        self.assertGreater(a.inhalt.volumen(), 190)
+        self.assertIn("nur Gas", s.status(l))
+
+    def test_ammoniak_zieht_wasser_an(self):
+        l = Labor()
+        k, b, z, d = l.neu("rund500", -8), l.neu("becher600", 9), l.neu("becher100", -22, 8), l.neu("doppel")
+        k.werte["heben"] = 12.0
+        k.inhalt.zugeben(chemikalie_portion("wasser", 2))
+        k.bild.kopf = {"NH3g": 0.95}
+        b.inhalt.zugeben(chemikalie_portion("wasser", 450))
+        l.stecke(d, k)
+        l.lagen()
+        l.schlauch(d, b, "lang")
+        l.schlauch(d, z, "kurz").klemme = 0.0
+        self._lauf(l, 12)
+        self.assertGreater(k.inhalt.volumen(), 200)
+        self.assertGreater(k.inhalt.ph(), 10.5)
+        self.assertTrue(any("Unterdruck" in j["titel"] for j in l.journal))
+
+    def test_verbinden_geht_nur_wo_es_passt(self):
+        l = Labor()
+        a, b, s, t, r = l.neu("erlen250", -12), l.neu("becher250", 8), l.neu("stopfen"), l.neu("thermometer"), l.neu("gasab")
+        l.stecke(s, a)
+        self.assertIn("verschließt", l.schlauch(a, b))
+        self.assertIn("passt kein Schlauch", l.schlauch(b, t))
+        l.loesen(s)
+        x = l.schlauch(a, b)
+        self.assertIsInstance(x, leitung.Schlauch)
+        self.assertFalse([e for e, _i, _p in l.passende(r) if e is a], "in der Öffnung steckt schon ein Rohr")
+        self.assertFalse(l.stecke(r, a, "Schliff"))
+        self.assertIsInstance(l.schlauch(a, a), str)
+        l.entferne(b)
+        self.assertFalse(l.schlaeuche)
+
+    def test_speichern_laden_und_alte_dateien(self):
+        l, _a, b, s = self._heber()
+        s.ansaugen(l)
+        self._lauf(l, 4)
+        s.klemme, s.a.tief = 0.5, 2.5
+        m = Labor()
+        m.aus_dict(json.loads(json.dumps(l.als_dict())))
+        q = m.schlaeuche[0]
+        self.assertEqual((q.a.art, q.klemme, q.a.tief, round(q.u1, 3)), ("rohr", 0.5, 2.5, round(s.u1, 3)))
+        v = m.geraete[1].inhalt.volumen()
+        self._lauf(m, 4)
+        self.assertGreater(m.geraete[1].inhalt.volumen(), v + 5)
+        # bis v1.3 stand das Ziel am Stopfen
+        l, k, g = self._gaskolben()
+        b = l.neu("becher250", 5)
+        d = l.als_dict()
+        del d["schlaeuche"]
+        next(e for e in d["geraete"] if e["typ"] == "gasab")["ziel"] = b.nr
+        m = Labor()
+        m.aus_dict(d)
+        self.assertEqual([(x.a.art, x.b.art, x.b.g.typ.key) for x in m.schlaeuche], [("kurz", "rohr", "becher250")])
+        # beschädigte Einträge werden übergangen
+        d["schlaeuche"] = [{"a": [999, "kurz", 1], "b": [b.nr, "rohr", 1]}, {"a": 3}, {}]
+        m.aus_dict(d)
+        self.assertEqual(len(m.schlaeuche), 1)
+
+    def test_alle_gefaesse_lassen_sich_verbinden(self):
+        for key, t in TYPEN.items():
+            l = Labor()
+            a, b = l.neu(key, -14), l.neu("becher600", 14)
+            b.inhalt.zugeben(chemikalie_portion("wasser", 300))
+            l.lagen()
+            if not leitung.anschluesse(l, a):
+                self.assertTrue(t.form is None or key in leitung.KEIN_ROHR, key)
+                continue
+            s = l.schlauch(b, a)
+            s.pumpe = 4.0
+            for _ in range(60):
+                l.schritt(1 / 30)
+            P = s.pfad(l)[0]
+            self.assertTrue(np.isfinite(P).all(), key)
+            if key in ("gasab", "doppel", "schlauch", "kolbenprober"):
+                continue
+            self.assertGreater(a.inhalt.volumen(), 2, key)
+            q = (np.linalg.inv(a.M) @ np.array([*P[-1], 1.0]))[:3]
+            self.assertLess(math.hypot(q[0], q[2]), float(a.typ.form.radius(q[1])), key)
+
+
 class Versuche(unittest.TestCase):
     ERWARTET = {
         "titration": lambda s: 11.5 < s.g["becher"].inhalt.ph() < 12.6, "destillation": lambda s: s.g["vorlage"].inhalt.volumen() > 25,
         "elefant": lambda s: len(s.labor.partikel.aktive()) > 50, "garten": lambda s: sum(t.art == "roehre" for t in s.g["becher"].bild.triebe) > 40,
         "goldregen": lambda s: s.g["glas"].inhalt["PbI2"] > 4e-5, "wasserstoff": lambda s: any("Knallgas" in j["titel"] for j in s.labor.journal),
+        "heber": lambda s: abs(s.g["oben"].pegel_welt() - s.g["unten"].pegel_welt()) < 0.3, "ueberdruecken": lambda s: s.g["becher"].inhalt.volumen() > 120,
         "kalkwasser": lambda s: s.g["becher"].inhalt["CaCO3"] > 5e-4, "silberbaum": lambda s: sum(t.art == "nadel" for t in s.g["becher"].bild.triebe) > 80,
         "nagel": lambda s: s.g["becher"].inhalt.belag["Fe_s"][1] > 1e-3, "verkupfern": lambda s: s.g["netz"].kathode > 1e-3, "luminol": lambda s: s.g["becher"].inhalt.leuchten > 0.05,
         "filtration": lambda s: s.g["trichter"].inhalt["CuOH2"] > 5e-3 and s.g["kolben"].inhalt["CuOH2"] < 1e-6, "kristallwasser": lambda s: s.g["schale"].inhalt["CuSO4H"] > 0.03,

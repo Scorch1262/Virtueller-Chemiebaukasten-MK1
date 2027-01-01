@@ -10,12 +10,12 @@ from PySide6.QtCore import QElapsedTimer, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QOpenGLContext, QPainter, QPen, QSurfaceFormat
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
-from . import grafik
+from . import grafik, leitung
 from . import thema as T
 from .bausteine import MIME
 from .geraete import TYPEN
 from .labor import TISCH, Labor
-from .stoffe import CHEMIKALIEN, GASE
+from .stoffe import CHEMIKALIEN, GASE, GIFTIG
 from .zeichner import Kamera, Zeichner
 
 
@@ -42,6 +42,7 @@ class Ansicht3D(QOpenGLWidget):
     hinweis = Signal(str)
     fehler = Signal(str)
     takt = Signal(float)
+    schlauch_abgelegt = Signal(object)                   # Gerät, an dem der Schlauch beginnt, oder None
 
     def __init__(self, eltern=None):
         super().__init__(eltern)
@@ -57,7 +58,10 @@ class Ansicht3D(QOpenGLWidget):
         self.auswahl = None
         self.unter_maus = None
         self.modus = None                                 # None oder Text: Ziel für eine Aktion wählen
-        self.modus_filter, self.modus_leer = None, False
+        self.modus_filter, self.modus_leer, self.modus_warum = None, False, None
+        self.schlauch = None                              # ausgewählter Schlauch
+        self._schlauch_maus = None
+        self.gase_zeigen = True
         self.tempo, self.pause = 1.0, False
         self.licht, self.licht_ziel = 1.0, 1.0
         self.schilder = True
@@ -82,6 +86,8 @@ class Ansicht3D(QOpenGLWidget):
     # ------------------------------------------------------------------ Takt
     def setze_labor(self, labor):
         self.labor = labor
+        labor.gase_zeigen = self.gase_zeigen
+        self.schlauch = self._schlauch_maus = None
         self.auswahl = self.unter_maus = self._zieh = self._rast = self._ueber = None
         if self.zeichner is not None:
             self.makeCurrent()
@@ -178,6 +184,7 @@ class Ansicht3D(QOpenGLWidget):
         if samples != z.samples:
             z.samples, z.groesse = samples, (0, 0)
         z.hell = self.licht
+        z.schlauch_wahl = self.schlauch
         z.zeichne(self.labor, self.kam, z.ctx.detect_framebuffer(self.defaultFramebufferObject()), w, h)
         z.ctx.enable_only(z.ctx.NOTHING)
         if self.labor.bild_nr % 120 == 0:
@@ -220,6 +227,7 @@ class Ansicht3D(QOpenGLWidget):
         """Vorderstes Gerät unter dem Mauszeiger."""
         a, d = self.strahl(pos)
         best, tb = None, 1e9
+        self._treffer_t = 1e9
         for g in self.labor.geraete:
             if g in ohne:
                 continue
@@ -239,6 +247,7 @@ class Ansicht3D(QOpenGLWidget):
                     tt = t - math.sqrt(rr * rr - dist * dist) + (2.0 if g.typ.key in ("dreifuss", "heizplatte", "staender", "stativ") else 0.0)
                     if tt < tb:
                         best, tb = g, tt
+        self._treffer_t = tb
         if best is None:                                  # Arm und Klemme des Stativs
             for g in self.labor.geraete:
                 if g.typ.key == "stativ" and g not in ohne:
@@ -246,6 +255,26 @@ class Ansicht3D(QOpenGLWidget):
                     p = self.bildpunkt(A)
                     if p is not None and (p - pos).manhattanLength() < 24:
                         return g
+        return best
+
+    def schlauch_treffer(self, pos):
+        """Schlauch unter dem Mauszeiger, sofern kein Gerät davor steht. Nach treffer() aufrufen."""
+        if self.zeichner is None or not hasattr(self.zeichner, "VP"):
+            return None
+        best, weit = None, 9.0
+        for s in self.labor.schlaeuche:
+            h = s.pfad(self.labor)[6]
+            q = np.c_[h, np.ones(len(h))] @ self.zeichner.VP.T
+            if (q[:, 3] < 0.1).any():
+                continue
+            X = np.c_[(q[:, 0] / q[:, 3] + 1) / 2 * self.width(), (1 - q[:, 1] / q[:, 3]) / 2 * self.height()]
+            m = np.array([pos.x(), pos.y()])
+            A, D = X[:-1], np.diff(X, axis=0)
+            u = np.clip(((m - A) * D).sum(1) / np.maximum((D * D).sum(1), 1e-9), 0, 1)
+            e = np.linalg.norm(A + D * u[:, None] - m, axis=1)
+            i = int(np.argmin(e))
+            if e[i] < weit and np.linalg.norm(h[i] - self.kam.auge()) < self._treffer_t + 0.5:
+                best, weit = s, float(e[i])
         return best
 
     def _familie(self, g):
@@ -290,7 +319,12 @@ class Ansicht3D(QOpenGLWidget):
                     self.modus = None
                     self.leer_gewaehlt.emit(*self._freier_tisch(pos))
                 elif g is not None:
-                    self.hinweis.emit("Dieses Gerät passt hier nicht. Esc bricht ab.")
+                    self.hinweis.emit((self.modus_warum(g) if self.modus_warum is not None else "Dieses Gerät passt hier nicht") + ". Esc bricht ab.")
+                self._druck = None
+                return
+            s = self.schlauch_treffer(pos)
+            if s is not None:
+                self.waehle_schlauch(s)
                 self._druck = None
                 return
             self.waehle(g)
@@ -300,16 +334,24 @@ class Ansicht3D(QOpenGLWidget):
                 self._zieh = [g, float(M[0, 3]) - x, float(M[2, 3]) - z, pos]
 
     def waehle(self, g):
-        if g is not self.auswahl:
+        if g is not self.auswahl or self.schlauch is not None:
+            self.schlauch = None
             self.auswahl = g
             self.gewaehlt.emit(g)
+
+    def waehle_schlauch(self, s):
+        self.auswahl, self.schlauch = None, s
+        self.gewaehlt.emit(None)
 
     def mouseMoveEvent(self, e):
         pos = e.position()
         if self._druck is None:
-            alt, self.unter_maus = self.unter_maus, self.treffer(pos)
-            if alt is not self.unter_maus or self.modus:
-                self.setCursor(Qt.PointingHandCursor if self.unter_maus is not None else Qt.CrossCursor if self.modus else Qt.ArrowCursor)
+            alt, self.unter_maus = (self.unter_maus, self._schlauch_maus), self.treffer(pos)
+            self._schlauch_maus = self.schlauch_treffer(pos) if self.labor.schlaeuche and not self.modus else None
+            if self._schlauch_maus is not None:
+                self.unter_maus = None
+            if alt != (self.unter_maus, self._schlauch_maus) or self.modus:
+                self.setCursor(Qt.PointingHandCursor if self.unter_maus is not None or self._schlauch_maus is not None else Qt.CrossCursor if self.modus else Qt.ArrowCursor)
             return
         p0, knopf, tasten = self._druck
         d = pos - p0
@@ -432,6 +474,9 @@ class Ansicht3D(QOpenGLWidget):
             g = self.treffer(pos)
             sonst = "kolbenprober" if CHEMIKALIEN[key].art == "gas" else "magnesia"
             self._ueber = g if g is not None and (g.inhalt is not None or g.typ.key == sonst) else None
+        elif key == "schlauch":
+            g = self.treffer(pos)
+            self._ueber = g if g is not None and leitung.anschluesse(self.labor, g) else None
         else:
             if self._geist is None:
                 self._geist = self.labor.neu(key)
@@ -455,7 +500,9 @@ class Ansicht3D(QOpenGLWidget):
 
     def dropEvent(self, e):
         art, key = self._abwurf.split(":", 1)
-        if art == "stoff":
+        if key == "schlauch":
+            self.schlauch_abgelegt.emit(self._ueber)
+        elif art == "stoff":
             if self._ueber is not None:
                 self.waehle(self._ueber)
                 self.stoff_abgelegt.emit(key, self._ueber, e.position())
@@ -526,11 +573,49 @@ class Ansicht3D(QOpenGLWidget):
             if i.v_wasser() > 1:
                 t += f" · pH {T.zahl(max(-1.0, min(15.0, i.ph())), 1)}"
             z.append(t)
+            d = g.werte.get("druck", 0.0)
+            if abs(d) > 0.02:
+                z.append(f"{'Überdruck' if d > 0 else 'Unterdruck'} {T.zahl(abs(d) * 1.013, 2)} bar")
         elif g.typ.key == "kolbenprober":
             z.append(f"{T.zahl(sum(g.gas.values()), 0)} ml Gas")
         elif g.typ.key in ("thermometer", "waage", "heizplatte", "netzgeraet", "phmeter"):
             z.append(self.labor.anzeige(g))
         return z
+
+    def _gase(self, p):
+        """Formeln, die über Gasquellen aufsteigen, und die Gasmenge neben der Öffnung."""
+        if not self.gase_zeigen:
+            return
+        fo = QFont(self.font())
+        fo.setBold(True)
+        fo.setPointSizeF(10.5)
+        p.setFont(fo)
+        for ort, _v, alter, leben, text, giftig in self.labor.gaszeichen:
+            q = self.bildpunkt(ort)
+            if q is None:
+                continue
+            a = int(235 * min(1.0, alter / 0.25) * min(1.0, (leben - alter) / 0.9))
+            r = QRectF(q.x() - 40, q.y() - 10, 80, 20)
+            for dx, dy in ((1, 1), (-1, 0), (0, -1)):
+                p.setPen(T.farbe(T.FELD, a // 2))
+                p.drawText(r.translated(dx, dy), Qt.AlignCenter, text)
+            p.setPen(T.farbe(T.ROT if giftig else T.TEXT, a))
+            p.drawText(r, Qt.AlignCenter, text)
+        if not self.schilder:
+            return
+        for g in self.labor.geraete:
+            if g.bild is None or not g.bild.abgabe or g is self.unter_maus:
+                continue
+            z = sorted(((r * 60, k) for k, r in g.bild.abgabe.items() if r * 60 >= 1.0), reverse=True)[:2]
+            if not z:
+                continue
+            f = g.typ.form
+            q = self.bildpunkt(g.mund() + self.zeichner_rechts() * (max(f.rand, 1.0) + 1.0) + np.array([0, -0.6, 0]))
+            if q is not None:
+                self._schild(p, q.x(), q.y(), [f"{GASE[k][1]} ↑ {T.zahl(r, 0)} ml/min" for r, k in z], T.ROT if any(k in GIFTIG for _r, k in z) else T.TEAL, mitte=False)
+
+    def zeichner_rechts(self):
+        return np.array([math.cos(self.kam.gier), 0.0, -math.sin(self.kam.gier)])
 
     def _ueberlagern(self, p):
         W, H = self.width(), self.height()
@@ -541,6 +626,13 @@ class Ansicht3D(QOpenGLWidget):
                     q = self.bildpunkt((g.M @ np.array([0, 20.6, 0, 1.0]))[:3])
                     if q is not None:
                         self._schild(p, q.x(), q.y(), [self.labor.anzeige(g)], T.AMBER)
+        self._gase(p)
+        if self._schlauch_maus is not None and self._druck is None and self.schilder and self._schlauch_maus in self.labor.schlaeuche:
+            s = self._schlauch_maus
+            h = s.pfad(self.labor)[6]
+            q = self.bildpunkt(h[len(h) // 2])
+            if q is not None:
+                self._schild(p, q.x(), q.y() - 12, ["Schlauch", s.status(self.labor)])
         if self.auswahl is not None and self.auswahl in self.labor.geraete:
             r = self._kasten(self.auswahl)
             if r is not None:
@@ -555,7 +647,7 @@ class Ansicht3D(QOpenGLWidget):
                     if self._zieh is not None:
                         self._schild(p, r.center().x(), r.top() - 12, ["Loslassen zum Umfüllen"], f)
                     elif self._abwurf:
-                        self._schild(p, r.center().x(), r.top() - 12, [f"{CHEMIKALIEN[self._abwurf.split(':')[1]].name} in {g.name}"], f)
+                        self._schild(p, r.center().x(), r.top() - 12, ["Schlauch beginnt hier" if self._abwurf == "geraet:schlauch" else f"{CHEMIKALIEN[self._abwurf.split(':')[1]].name} in {g.name}"], f)
         if (self._zieh is not None and self._bewegt) or (self._abwurf or "").startswith("geraet"):
             for e, i, P in getattr(self, "_kand", ()):    # freie Anschlüsse zeigen
                 q = self.bildpunkt(P)

@@ -75,6 +75,24 @@ def pruefen(schreibe):
     for _ in range(300):
         i.schritt(1 / 15)
     soll("Freie Reaktion: Eisen und Schwefel", i["FeS"] > 0.06)
+    # Gase und Schläuche
+    l = Labor()
+    a, b = l.neu("becher600", -11), l.neu("becher600", 10)
+    a.werte["heben"] = 12.0
+    a.inhalt.zugeben(chemikalie_portion("wasser", 300))
+    l.lagen()
+    h = l.schlauch(a, b)
+    h.ansaugen(l)
+    for _ in range(240):
+        l.schritt(1 / 30)
+    soll("Schlauch: Heber läuft", 40 < b.inhalt.volumen() < 150 and abs(a.inhalt.volumen() + b.inhalt.volumen() + h.inhalt.volumen() - 300) < 2, f"{b.inhalt.volumen():.0f} ml")
+    l = Labor()
+    a = l.neu("becher250")
+    a.inhalt.zugeben(chemikalie_portion("hcl", 80, 3.0))
+    l.stuecke_einwerfen(a, "Zn_s", 0.08)
+    for _ in range(240):
+        l.schritt(1 / 30)
+    soll("Wasserstoff wird angezeigt", a.bild.abgabe.get("H2", 0) > 0.3 and bool(l.gaszeichen), f"{a.bild.abgabe.get('H2', 0) * 60:.0f} ml/min")
     zu = reaktionen.sperre(frei([("kno3", 5), ("schwefel", 2)], 1))
     soll("Gesperrte Mischung mit Begründung und Warnhinweis", zu is not None and bool(zu[0].grund and zu[0].warnung))
     # Stoffe über die Formel
@@ -148,6 +166,15 @@ def pruefen(schreibe):
     f._schritt()
     warte(6.0 if grafik.zustand["software"] else 2.0)
     soll("Fenster geöffnet", f.isVisible() and f.k_versuch.isVisibleTo(f) and len(f.labor.geraete) == 5)
+    f.versuch_bauen(next(v for v in VERSUCHE if v.key == "heber"))
+    f._schritt()
+    warte(4.0 if grafik.zustand["software"] else 1.5)
+    f.sicht.waehle_schlauch(f.labor.schlaeuche[0])
+    soll("Schlauch auswählbar und einstellbar", f.l_schlauch is not None and bool(f.l_schlauch.text()))
+    f.entfernen()
+    soll("Schlauch entfernt", not f.labor.schlaeuche)
+    f.zurueck()
+    f.zurueck()
     f.versuch_bauen(VERSUCHE[3])
     f.zurueck()
     soll("Rückgängig", len(f.labor.geraete) == 5)

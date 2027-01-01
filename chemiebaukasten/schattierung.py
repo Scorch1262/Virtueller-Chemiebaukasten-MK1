@@ -1,6 +1,9 @@
 """GLSL-Programme der 3D-Ansicht (OpenGL 3.3)."""
 
-KOPF = "#version 330 core\n"
+# stufe: wie smoothstep, aber auch mit vertauschten Grenzen festgelegt (das überlässt GLSL sonst dem Treiber)
+KOPF = "#version 330 core\nfloat stufe(float a, float b, float x){ float t=clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }\n" \
+       "vec2 stufe(vec2 a, vec2 b, vec2 x){ vec2 t=clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }\n" \
+       "vec3 stufe(vec3 a, vec3 b, vec3 x){ vec3 t=clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }\n"
 
 GEMEINSAM = """
 uniform vec3 uAuge;
@@ -19,19 +22,19 @@ float fbm(vec3 p){ return .5*rausch(p)+.25*rausch(p*2.03)+.125*rausch(p*4.1)+.06
 float kasten(vec3 d, vec3 mitte, vec2 gr, float weich, bool kreuz){
   vec3 m=normalize(mitte); float k=dot(d,m); if(k<=0.02) return 0.;
   vec3 u=normalize(cross(vec3(0,1,0),m)), v=cross(m,u); vec2 q=vec2(dot(d,u),dot(d,v))/k;
-  vec2 a=smoothstep(gr+weich,gr-weich,abs(q)); float s=a.x*a.y;
-  if(kreuz) s*=smoothstep(.012,.012+weich+.01,abs(q.x))*smoothstep(.010,.010+weich+.01,abs(q.y-.05));
+  vec2 a=stufe(gr+weich,gr-weich,abs(q)); float s=a.x*a.y;
+  if(kreuz) s*=stufe(.012,.012+weich+.01,abs(q.x))*stufe(.010,.010+weich+.01,abs(q.y-.05));
   return s; }
 // Studio-Umgebung für Spiegelungen: Fenster links, Leuchtstreifen oben, helle Rückwand
 vec3 umgebung(vec3 d, float rau){
   float w=.02+rau*.55;
-  vec3 c=mix(vec3(.10,.11,.13),vec3(.34,.38,.42),smoothstep(-.25-w,.15+w,d.y));
-  c=mix(c,vec3(.20,.22,.25),smoothstep(.3,1.,d.y));
+  vec3 c=mix(vec3(.10,.11,.13),vec3(.34,.38,.42),stufe(-.25-w,.15+w,d.y));
+  c=mix(c,vec3(.20,.22,.25),stufe(.3,1.,d.y));
   float a=1./(1.+rau*5.);
   c+=vec3(1.,.98,.94)*5.2*a*kasten(d,vec3(-.85,.55,.42),vec2(.42,.55),w,rau<.35);
   c+=vec3(.80,.92,1.)*3.0*a*kasten(d,vec3(.9,.75,.25),vec2(.16,.75),w,false);
   c+=vec3(1.)*2.2*a*kasten(d,vec3(.0,1.,-.25),vec2(.9,.14),w,false);
-  c+=vec3(.70,.80,.86)*.55*smoothstep(.55,.0,length(d-vec3(0,.12,-1.)));
+  c+=vec3(.70,.80,.86)*.55*stufe(.55,.0,length(d-vec3(0,.12,-1.)));
   return c*uHell+uLampeF*.02; }
 """
 
@@ -94,16 +97,16 @@ void main(){
   if(uTeil==1){                                            // Rückwand: weiches Licht
     vec2 q=vec2(wPos.x/105.,(wPos.y-22.)/52.); float l=exp(-dot(q,q)*1.15);
     vec3 c=mix(vec3(.006,.008,.011),vec3(.118,.152,.180),l);
-    float g=(smoothstep(.985,1.,abs(fract(wPos.x/20.)*2.-1.))+smoothstep(.985,1.,abs(fract(wPos.y/20.)*2.-1.)))*.025*l;
+    float g=(stufe(.985,1.,abs(fract(wPos.x/20.)*2.-1.))+stufe(.985,1.,abs(fract(wPos.y/20.)*2.-1.)))*.025*l;
     aus=vec4((c+g)*uHell+uLampeF*.05/(1.+pow(length(wPos-uLampe.xyz)/60.,2.)),1.); return; }
   vec3 n=vec3(0,1,0); vec3 f=vec3(.036,.042,.050); float rau=.44;
   if(uTeil==2){ f=vec3(.05,.055,.065); n=vec3(0,0,1); rau=.5; }
   else {
     f*=.95+.1*fbm(wPos*vec3(.5,1.,.5));
-    vec2 k=abs(fract(wPos.xz/10.+.5)-.5)*10.; float lin=smoothstep(.09,.03,min(k.x,k.y)); f=mix(f,f*2.4,lin*.6);
-    vec2 r=vec2(66.,36.)-abs(wPos.xz); f=mix(vec3(.03,.33,.29),f,smoothstep(.35,.45,min(r.x,r.y)-.5)+smoothstep(.25,.15,min(r.x,r.y)-.5));
+    vec2 k=abs(fract(wPos.xz/10.+.5)-.5)*10.; float lin=stufe(.09,.03,min(k.x,k.y)); f=mix(f,f*2.4,lin*.6);
+    vec2 r=vec2(66.,36.)-abs(wPos.xz); f=mix(vec3(.03,.33,.29),f,stufe(.35,.45,min(r.x,r.y)-.5)+stufe(.25,.15,min(r.x,r.y)-.5));
     for(int i=0;i<uPfN;i++){ vec2 d=wPos.xz-uPf[i].xy; float w=atan(d.y,d.x); float R=uPf[i].z*(1.+.16*sin(w*3.+uPf[i].x)+.09*sin(w*7.+uPf[i].y));
-      float a=smoothstep(R,R-.25,length(d)); if(a>0.){ f=mix(f,f*exp(-uPfF[i]*.8)*.85,a); rau=mix(rau,.05,a); n=normalize(n+vec3(normalize(d+.001).x,0,normalize(d+.001).y)*smoothstep(R-.7,R,length(d))*a*.5); } } }
+      float a=stufe(R,R-.25,length(d)); if(a>0.){ f=mix(f,f*exp(-uPfF[i]*.8)*.85,a); rau=mix(rau,.05,a); n=normalize(n+vec3(normalize(d+.001).x,0,normalize(d+.001).y)*stufe(R-.7,R,length(d))*a*.5); } } }
   aus=vec4(beleuchte(wPos,n,v,f,0.,rau),1.); }"""
 
 # ---------------------------------------------------------------------- Glas
@@ -120,7 +123,7 @@ void main(){
   if(uNass>.01){                                           // Tropfen, die an der Wand hinunterlaufen
     vec2 q=vec2(atan(lPos.z,lPos.x)*3.5,lPos.y*1.3); float s=zuf(vec3(floor(q.x*2.),3.,1.)); q.y+=uZeit*(.25+.9*s*s)*step(.55,s)*1.2;
     vec2 z=floor(q*2.), a=fract(q*2.)-.5; float h=zuf(vec3(z,2.)); a+=(vec2(h,fract(h*17.))-.5)*.5;
-    float d=smoothstep(.30*h,.05*h,length(a*vec2(1.,.75)))*step(1.-uNass*.8,fract(h*7.3)); nass=d; n=normalize(n+vec3(a.x,a.y,0.)*d*2.2); }
+    float d=stufe(.30*h,.05*h,length(a*vec2(1.,.75)))*step(1.-uNass*.8,fract(h*7.3)); nass=d; n=normalize(n+vec3(a.x,a.y,0.)*d*2.2); }
   float nv=max(dot(n,v),0.);
   float F=.035+.965*pow(1.-nv,4.6);
   vec3 r=reflect(-v,n);
@@ -134,11 +137,11 @@ void main(){
   if(uMilch>0.){ a=max(a,uMilch); c+=vec3(.62,.66,.68)*uMilch*(.35+.65*max(dot(n,uSonne),0.)+.25*nv)*uHell; }
   if(uNebel>.01){ float b=uNebel*(.16+.34*fbm(wPos*3.))*(.6+.4*nv); a=a+b*(1.-a); c+=vec3(.75,.80,.84)*b*uHell; }
   c+=vec3(.8,.9,.95)*nass*.10*uHell; a=max(a,nass*.18);
-  if(uSpiegel>.01){ float u=dot(lPos,uEbene.xyz)-uEbene.w; float m=uSpiegel*smoothstep(.15,-.25,u); if(vAussen<0.){ aus=vec4(c,a)*uSicht*(1.-m); return; } m*=.80+.25*fbm(lPos*2.);
+  if(uSpiegel>.01){ float u=dot(lPos,uEbene.xyz)-uEbene.w; float m=uSpiegel*stufe(.15,-.25,u); if(vAussen<0.){ aus=vec4(c,a)*uSicht*(1.-m); return; } m*=.80+.25*fbm(lPos*2.);
     vec3 q=normalize(vec3(r.x,r.y*.3+.42+.10*fbm(lPos*1.5),r.z)); vec3 s=min(pow(umgebung(q,.06),vec3(1.7))*vec3(1.,.97,.93)*.75,vec3(1.1))+umgebung(r,.2)*.22; c=mix(c,s,m*.96); a=mix(a,1.,m*.97); }
   c+=vec3(1.,.22,.04)*uGlut;
   // Innenwand und Boden unter dem Flüssigkeitsspiegel: Glas an Wasser spiegelt kaum
-  float bedeckt=vInnen>0.?smoothstep(.08,-.08,dot(lPos,uNassbis.xyz)-uNassbis.w):0.;
+  float bedeckt=vInnen>0.?stufe(.08,-.08,dot(lPos,uNassbis.xyz)-uNassbis.w):0.;
   aus=vec4(c,a)*uSicht*(1.-.94*bedeckt); }"""
 
 # ---------------------------------------------------------------------- Flüssigkeit: Strahl durch das Volumen
@@ -152,7 +155,7 @@ uniform sampler2D uSzene,uTiefe,uProfil; uniform sampler3D uFeld;
 uniform float uY0,uY1,uR,uFeldH;       // Innenraum, Höhe des Strömungsfelds
 uniform vec3 uOben; uniform vec4 uLagen; // Höhen entlang uOben: Bodensatz, Wasser, Öl, Schaum
 uniform float uWelle,uWirbel,uTrueb,uEmulsion,uLeucht,uSiede,uGasNebel,uSicht,uGlitzer;
-uniform float uSchwer; uniform vec3 uTruebF,uSatzF,uOel,uSchwerF,uSchaumF,uGasF; uniform float uSkal,uSatzGlut;
+uniform float uSchwer,uGasO; uniform vec3 uTruebF,uSatzF,uOel,uSchwerF,uSchaumF,uGasF; uniform float uSkal,uSatzGlut;
 
 float profil(float y){ return texture(uProfil,vec2(clamp((y-uY0)/(uY1-uY0),0.,1.),.5)).r; }
 float wellen(vec3 p, float r){
@@ -174,7 +177,7 @@ int phase(vec3 p, out float R){
   return 0; }
 vec2 zellen(vec3 p){ vec3 i=floor(p),f=fract(p); float a=9.,b=9.; for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){ vec3 g=vec3(x,y,z);
   vec3 o=vec3(zuf(i+g),zuf(i+g+17.),zuf(i+g+31.)); float d=length(g+o-f); if(d<a){b=a;a=d;} else if(d<b) b=d; } return vec2(a,b); }
-vec3 schaum(vec3 p, vec3 n){ vec2 c=zellen(p*vec3(4.2,4.2,4.2)); vec2 e=zellen(p*9.+5.); float k=smoothstep(.0,.16,c.y-c.x)*.75+smoothstep(0.,.2,e.y-e.x)*.25;
+vec3 schaum(vec3 p, vec3 n){ vec2 c=zellen(p*vec3(4.2,4.2,4.2)); vec2 e=zellen(p*9.+5.); float k=stufe(.0,.16,c.y-c.x)*.75+stufe(0.,.2,e.y-e.x)*.25;
   float l=.62+.38*max(dot(normalize(mat3(uM)*n),uSonne),0.); return uSchaumF*((.52+.48*k)*l*(.86*uHell+.02)+uLampeF*.03); }
 vec3 bodensatz(vec3 p, vec3 n){ vec3 m=normalize(n+(vec3(rausch(p*7.),rausch(p*7.+3.),rausch(p*7.+8.))-.5)*.8); float l=.40+.62*max(dot(normalize(mat3(uM)*m),uSonne),0.);
   float g=uGlitzer*pow(rausch(p*22.+floor(uZeit*3.)*.0),14.)*5.; vec3 e=vec3(0.); if(uSatzGlut>.01){ float k=fbm(p*2.6+vec3(0,-uZeit*.6,uZeit*.3)); e=mix(vec3(1.,.16,.02),vec3(1.,.62,.22),k)*uSatzGlut*(.5+2.6*k*k); }
@@ -211,7 +214,11 @@ void main(){
       vec3 sf=alt==1&&uEmulsion<.01?uTruebF:mix(uTruebF,vec3(.93,.88,.66),clamp(uEmulsion,0.,1.));
       col+=T*ss*sf*exp(-ab*.35)*(.66*tief*uHell+.02)+T*ss*sf*uLampeF*.02; T*=tr; etwas=true; }
     else if(alt==0&&(uGasNebel>.01||uGasF.b+uGasF.r+uGasF.g>.0001)){
-      float n=uGasNebel>.01?uGasNebel*smoothstep(.35,.75,fbm(pm*.9+vec3(0,-uZeit*.9,0))):0.; vec3 tr=exp(-(uGasF+n*.35)*s); col+=T*(1.-exp(-n*.35*s))*vec3(.72,.76,.80)*uHell; T*=tr; etwas=true; }
+      float n=uGasNebel>.01?uGasNebel*stufe(.35,.75,fbm(pm*.9+vec3(0,-uZeit*.9,0))):0.;
+      vec3 ga=vec3(0.); if(uGasF.b+uGasF.r+uGasF.g>.0001){  // farbiges Gas füllt das Gefäß von unten und wallt dabei auf
+        float wa=fbm(pm*.62+vec3(uZeit*.12,-uZeit*.75,0.)); float ho=dot(pm,uOben); float d=stufe(uGasO+1.3,uGasO-1.3,ho-(wa-.5)*3.2); d*=.55+.9*wa; ga=uGasF*d;
+        float st=(ga.r+ga.g+ga.b)*.16; col+=T*(1.-exp(-st*s))*exp(-uGasF*1.7)*(.62*uHell+.02); }
+      vec3 tr=exp(-(ga+n*.35)*s); col+=T*(1.-exp(-n*.35*s))*vec3(.72,.76,.80)*uHell; T*=tr; etwas=true; }
     if(neu!=alt&&neu!=-1&&alt!=-1){
       vec3 g=ro+rd*tg; float e=.05; float r=length(g.xz);
       vec3 n=normalize(uOben-vec3(wellen(g+vec3(e,0,0),length(g.xz+vec2(e,0)))-wellen(g,r),0.,wellen(g+vec3(0,0,e),length(g.xz+vec2(0,e)))-wellen(g,r))/e);
@@ -249,21 +256,25 @@ void main(){
   vec3 v=normalize(uAuge-vM); int art=int(vA.x+.5);
   if(uGang==0){                                            // deckende Kugeln: Pulver, Schaum
     vec3 p=vM+n*vR*.85; vec4 k=uVP*vec4(p,1.); gl_FragDepth=k.z/k.w*.5+.5; vec3 c;
-    if(art==4){ vec2 z=zellen(n*3.1+vA.z*50.); vec2 y=zellen(n*7.+vA.z*50.); float e=smoothstep(0.,.17,z.y-z.x)*.7+smoothstep(0.,.2,y.y-y.x)*.3;
-      float l=.55+.45*max(dot(n,uSonne),0.); float ao=.62+.38*smoothstep(-.8,.5,n.y); c=vF.rgb*(.55+.45*e)*l*ao*(.92*uHell+.02); }
+    if(art==4){ vec2 z=zellen(n*3.1+vA.z*50.); vec2 y=zellen(n*7.+vA.z*50.); float e=stufe(0.,.17,z.y-z.x)*.7+stufe(0.,.2,y.y-y.x)*.3;
+      float l=.55+.45*max(dot(n,uSonne),0.); float ao=.62+.38*stufe(-.8,.5,n.y); c=vF.rgb*(.55+.45*e)*l*ao*(.92*uHell+.02); }
     else { float l=.40+.65*max(dot(n,uSonne),0.); c=vF.rgb*l*uHell*.95; }
     aus=vec4(c+uLampeF*vF.rgb*.03,1.); return; }
   gl_FragDepth=gl_FragCoord.z;
   float weich=clamp((linear(texture(uTiefe,gl_FragCoord.xy/uRes).r)-linear(gl_FragCoord.z))/max(vR*.8,.05),0.,1.);
   if(art==6){                                              // Gasblase in der Flüssigkeit
     if(weich<=0.) discard;
-    float rand=smoothstep(.55,.95,r)*smoothstep(1.,.93,r); vec3 h=normalize(uSonne+v); float s=pow(max(dot(n,h),0.),60.)*1.6+pow(max(dot(normalize(n*vec3(-1.,-1.,1.)),h),0.),12.)*.25;
+    float rand=stufe(.55,.95,r)*stufe(1.,.93,r); vec3 h=normalize(uSonne+v); float s=pow(max(dot(n,h),0.),60.)*1.6+pow(max(dot(normalize(n*vec3(-1.,-1.,1.)),h),0.),12.)*.25;
     vec3 c=vF.rgb*(rand*.75+s+.05)*uHell+vF.rgb*uLampeF*.04; float a=clamp(rand*.55+s*.6+.05,0.,.9)*vF.a; aus=vec4(c*vF.a,a*.7); return; }
   if(art==2){                                              // Tropfen
-    float F=.04+.9*pow(1.-n.z,3.); vec3 c=vF.rgb*(.25+.45*max(n.y,0.)+.2*smoothstep(.2,.95,r))*uHell+umgebung(reflect(-v,n),.03)*F*.8; float a=vF.a*(.45+.5*smoothstep(.3,1.,r)); aus=vec4(c*a*1.2,a); return; }
-  if(art==1){ float k=pow(1.-r,2.)*3.+smoothstep(.35,.0,r)*4.; aus=vec4(vF.rgb*k*(1.-vA.y),0.); return; }   // Funke
-  float n1=fbm(vec3(vE*1.5+vA.z*40.,uZeit*.35+vA.z*9.)); float d=smoothstep(1.,.15,r+(n1-.45)*.9);          // Dampf, Rauch
-  float a=vF.a*d*(1.-smoothstep(.45,1.,vA.y))*smoothstep(0.,.12,vA.y)*weich; vec3 c=vF.rgb*(.62+.25*n1)*(.95*uHell+.01)+uLampeF*.03;
+    float F=.04+.9*pow(1.-n.z,3.); vec3 c=vF.rgb*(.25+.45*max(n.y,0.)+.2*stufe(.2,.95,r))*uHell+umgebung(reflect(-v,n),.03)*F*.8; float a=vF.a*(.45+.5*stufe(.3,1.,r)); aus=vec4(c*a*1.2,a); return; }
+  if(art==1){ float k=pow(1.-r,2.)*3.+stufe(.35,.0,r)*4.; aus=vec4(vF.rgb*k*(1.-vA.y),0.); return; }   // Funke
+  if(art==8){                                              // Schliere: farbloses Gas als feiner, heller Schleier
+    vec2 w=vE+.35*(vec2(rausch(vec3(vE*1.3,vA.z*23.+uZeit*.3)),rausch(vec3(vE*1.3+7.,vA.z*23.+uZeit*.3)))-.5); float s1=fbm(vec3(w.x*1.7+vA.z*31.,w.y*1.1-uZeit*.35,vA.z*17.));
+    float s=exp(-pow((s1-.5)*16.,2.))*.75+exp(-pow((s1-.40)*22.,2.))*.35;
+    float a=vF.a*s*(1.-stufe(.25,1.,r))*(1.-stufe(.35,1.,vA.y))*stufe(0.,.15,vA.y)*weich; aus=vec4(vF.rgb*a*(.9*uHell+.1),a*.5); return; }
+  float n1=fbm(vec3(vE*1.5+vA.z*40.,uZeit*.35+vA.z*9.)); float d=stufe(1.,.15,r+(n1-.45)*.9);          // Dampf, Rauch
+  float a=vF.a*d*(1.-stufe(.45,1.,vA.y))*stufe(0.,.12,vA.y)*weich; vec3 c=vF.rgb*(.62+.25*n1)*(.95*uHell+.01)+uLampeF*.03;
   aus=vec4(c*a,a); }"""
 
 # ---------------------------------------------------------------------- Flamme
@@ -279,19 +290,19 @@ void main(){
   if(t1<=t0) discard;
   float H=uFl.x, l=uFl.y; vec3 col=vec3(0.); const int N=44; float dt=(t1-t0)/float(N), jit=zuf(vec3(gl_FragCoord.xy,fract(uZeit)*9.));
   for(int i=0;i<N;i++){ vec3 p=ro+rd*(t0+(float(i)+jit)*dt); if(p.y<0.) continue; float y=p.y/H;
-    float auf=uFl.z>0.?smoothstep(uFl.z-2.4,uFl.z-.1,p.y):0.; if(uFl.z>0.&&p.y>uFl.z) continue;
-    float s=1.+auf*3.6; vec3 f=vec3(p.xz*1.1,p.y*.55-uZeit*(5.+4.*l)); float u=mix(.55,.16,l); vec2 w=(vec2(rausch(f),rausch(f+19.))-.5)*u*smoothstep(0.,3.,p.y)*2.;
+    float auf=uFl.z>0.?stufe(uFl.z-2.4,uFl.z-.1,p.y):0.; if(uFl.z>0.&&p.y>uFl.z) continue;
+    float s=1.+auf*3.6; vec3 f=vec3(p.xz*1.1,p.y*.55-uZeit*(5.+4.*l)); float u=mix(.55,.16,l); vec2 w=(vec2(rausch(f),rausch(f+19.))-.5)*u*stufe(0.,3.,p.y)*2.;
     float r=length(p.xz/s+w*.6)*1.; float w1=uZeit*1.; if(y>.995) continue;
     float hy=clamp(y,0.,1.);
     float Ra=.74*(1.+.55*hy)*pow(max(1.-hy,0.),.55)*(1.+.12*auf);          // äußerer Kegel
-    float schale=exp(-pow((r-Ra*.86)/(.13+.10*hy),2.)); float fuell=smoothstep(Ra,Ra*.4,r);
+    float schale=exp(-pow((r-Ra*.86)/(.13+.10*hy),2.)); float fuell=stufe(Ra,Ra*.4,r);
     float hi=H*.42; float Ri=.66*max(1.-p.y/hi,0.); float kern=p.y<hi*1.03?exp(-pow((r-Ri)/.085,2.)):0.;
     vec3 blau=vec3(.10,.22,1.)*schale*.42*(1.-.5*hy)+vec3(.10,.16,.6)*fuell*.10+vec3(.15,.75,1.)*kern*1.9*(1.-auf)*uKern;
-    float gelbR=smoothstep(Ra*1.12,Ra*.25,r+.25*(rausch(f*1.6)-.5)); vec3 gelb=mix(vec3(1.,.42,.06),vec3(1.,.80,.36),gelbR)*gelbR*1.7*smoothstep(-.05,.35,y)*(1.-smoothstep(.75,1.1,y+.3*(rausch(f*2.)-.5)));
-    gelb+=vec3(.05,.12,.8)*fuell*smoothstep(.22,0.,y)*.5;
-    vec3 e=mix(gelb,blau,smoothstep(.25,.75,l));
-    if(uFaerb.a>.01){ float g=smoothstep(2.6*uKern-.01,4.2*uKern+.8*(1.-uKern),p.y)*smoothstep(Ra*1.05,Ra*.2,r); float u=1.-uKern; e=mix(e,vec3(0.),g*mix(.4,.90,u)*uFaerb.a)+mix(uFaerb.rgb,uFaerb.rgb*uFaerb.rgb,u)*g*mix(2.3,1.35,u)*uFaerb.a; }
-    e*=mix(smoothstep(1.,.62,y),1.,uKern);
+    float gelbR=stufe(Ra*1.12,Ra*.25,r+.25*(rausch(f*1.6)-.5)); vec3 gelb=mix(vec3(1.,.42,.06),vec3(1.,.80,.36),gelbR)*gelbR*1.7*stufe(-.05,.35,y)*(1.-stufe(.75,1.1,y+.3*(rausch(f*2.)-.5)));
+    gelb+=vec3(.05,.12,.8)*fuell*stufe(.22,0.,y)*.5;
+    vec3 e=mix(gelb,blau,stufe(.25,.75,l));
+    if(uFaerb.a>.01){ float g=stufe(2.6*uKern-.01,4.2*uKern+.8*(1.-uKern),p.y)*stufe(Ra*1.05,Ra*.2,r); float u=1.-uKern; e=mix(e,vec3(0.),g*mix(.4,.90,u)*uFaerb.a)+mix(uFaerb.rgb,uFaerb.rgb*uFaerb.rgb,u)*g*mix(2.3,1.35,u)*uFaerb.a; }
+    e*=mix(stufe(1.,.62,y),1.,uKern);
     col+=e*dt; }
   aus=vec4(col*uFl.w*.95,0.); }"""
 

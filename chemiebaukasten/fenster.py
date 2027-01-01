@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import time
@@ -12,7 +13,7 @@ from PySide6.QtGui import QAction, QActionGroup, QColor, QIcon, QKeySequence, QS
 from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import APP_NAME, __version__, grafik
+from . import APP_NAME, __version__, grafik, leitung
 from . import thema as T
 from .ansicht3d import Ansicht3D
 from .bausteine import Diagramm, Farbfeld, GeraeteKachel, Karte, MengenFenster, Regler, StoffZeile, stoff_fenster
@@ -132,15 +133,18 @@ class Hauptfenster(QMainWindow):
         s.hinweis.connect(self.sage)
         s.fehler.connect(self._gl_fehler)
         s.takt.connect(self._takt)
+        s.schlauch_abgelegt.connect(self.schlauch_legen)
         self._kuerzel()
         self.uhr = QTimer(self)
         self.uhr.timeout.connect(self._auffrischen)
         self.uhr.start(250)
         self._journal_n = -1
+        self.l_schlauch = None
         e = QSettings()
         if e.value("fenster") is not None:
             self.restoreGeometry(e.value("fenster"))
         s.qualitaet = e.value("qualitaet", "automatisch")
+        self.a_gase.setChecked(str(e.value("gase", "1")) != "0")
         self.zeige_auswahl(None)
         if laden and not self._letzten_stand_laden():
             self.versuch_bauen(NACH_KEY["destillation"], merken=False)
@@ -214,6 +218,10 @@ class Hauptfenster(QMainWindow):
         a.setCheckable(True)
         a.setChecked(True)
         a.toggled.connect(lambda an: setattr(self.sicht, "schilder", an))
+        a = self.a_gase = me.addAction("Entweichende Gase anzeigen")
+        a.setCheckable(True)
+        a.setChecked(True)
+        a.toggled.connect(self._gase_um)
         q = me.addMenu("Darstellungsqualität")
         gr = QActionGroup(self)
         for n in ("automatisch", "niedrig", "mittel", "hoch"):
@@ -608,6 +616,12 @@ class Hauptfenster(QMainWindow):
         self.sicht.licht_ziel = w
         self.b_licht.setChecked(w > 0.5)
 
+    def _gase_um(self, an):
+        self.sicht.gase_zeigen = self.labor.gase_zeigen = an
+        if not an:
+            self.labor.gaszeichen.clear()
+        QSettings().setValue("gase", "1" if an else "0")
+
     def _qualitaet(self, n):
         self.sicht.qualitaet = n
         self.sicht._auto = "hoch"
@@ -741,6 +755,9 @@ class Hauptfenster(QMainWindow):
     # ================================================================== Geräte und Chemikalien
     def geraet_dazu(self, key):
         """Klick in der Liste: an die Auswahl stecken oder frei hinstellen."""
+        if key == "schlauch":
+            self.schlauch_legen(self.sicht.auswahl)
+            return
         self.merke()
         l = self.labor
         t = TYPEN[key]
@@ -790,8 +807,9 @@ class Hauptfenster(QMainWindow):
         self.sicht.waehle(g)
         self.stoff_fragen(key, g, self._ort(g))
 
-    def _waehle_ziel(self, text, filter_, dann, leer=None):
+    def _waehle_ziel(self, text, filter_, dann, leer=None, warum=None):
         self.sicht.modus, self.sicht.modus_filter, self._warten = text, filter_, dann
+        self.sicht.modus_warum = warum
         self._warten_leer, self.sicht.modus_leer = leer, leer is not None
         self.sicht.setFocus()
 
@@ -878,6 +896,9 @@ class Hauptfenster(QMainWindow):
 
     def entfernen(self):
         g = self.sicht.auswahl
+        if self.sicht.schlauch is not None:
+            self._schlauch_weg()
+            return
         if g is None:
             return
         self.merke()
@@ -917,6 +938,10 @@ class Hauptfenster(QMainWindow):
         l = self.k_auswahl.inhalt
         leere(l)
         self.regler = {}
+        self.l_schlauch = None
+        if g is None and self.sicht.schlauch in self.labor.schlaeuche:
+            self._zeige_schlauch(self.sicht.schlauch)
+            return
         if g is None or g not in self.labor.geraete:
             t = QLabel("Nichts ausgewählt")
             t.setObjectName("titel")
@@ -971,12 +996,12 @@ class Hauptfenster(QMainWindow):
                 knoepfe += [("Flamme abdecken", lambda: (self.merke(), self.labor.abdecken(g)))]
         if k == "kolbenprober":
             knoepfe += [("Ausleeren", self.ausleeren)]
-        if k == "gasab":
-            knoepfe += [("Schlauch führen zu …", self._schlauch)]
+        if leitung.anschluesse(self.labor, g):
+            knoepfe += [("Schlauch zu …", lambda: self.schlauch_legen(g))]
         if k == "netzgeraet":
-            knoepfe += [("Elektroden in …", self._schlauch)]
-        if k in ("gasab", "netzgeraet") and g.ziel is not None:
-            knoepfe += [("Verbindung lösen", self._schlauch_ab)]
+            knoepfe += [("Elektroden in …", self._elektroden)]
+            if g.ziel is not None:
+                knoepfe += [("Verbindung lösen", self._elektroden_ab)]
         if k == "waage":
             knoepfe += [("Tara", lambda: g.werte.__setitem__("tara", self.labor.masse(g)))]
         if k == "magnesia":
@@ -992,6 +1017,13 @@ class Hauptfenster(QMainWindow):
             b.clicked.connect(tun)
             r.addWidget(b, i // 2, i % 2)
         l.addLayout(r)
+        for s in self.labor.schlaeuche_von(g):            # angeschlossene Schläuche einstellen
+            e = s.b if s.a.g is g or s.a.g.eltern is g else s.a
+            b = QPushButton(f"Schlauch: {(e.gefaess or e.g).name}")
+            b.setObjectName("chip")
+            b.setToolTip("Klemme, Pumpe und Ansaugen einstellen")
+            b.clicked.connect(lambda _=0, s=s: self.sicht.waehle_schlauch(s))
+            l.addWidget(b)
         self.k_inhalt.setVisible(g.inhalt is not None or k == "kolbenprober")
         self.k_kurve.setVisible(g.inhalt is not None or k in ("kolbenprober", "thermometer", "aufsatz"))
         self._auffrischen()
@@ -1015,25 +1047,121 @@ class Hauptfenster(QMainWindow):
             return
         self.labor.ablaeufe.append(Gasprobe(g, brennend))
 
-    def _schlauch(self):
+    def _elektroden(self):
         g = self.sicht.auswahl
-        if g.typ.key == "gasab":
-            self._waehle_ziel("Schlauch: Gefäß oder Kolbenprober anklicken", lambda q: (q.inhalt is not None and q is not g.eltern) or q.typ.key == "kolbenprober", lambda q, p: self._verbinde(g, q))
-        else:
-            self._waehle_ziel("Elektroden: weites Gefäß anklicken", lambda q: q.inhalt is not None and q.typ.form.rand > 2.0, lambda q, p: self._verbinde(g, q))
+        self._waehle_ziel("Elektroden: weites Gefäß anklicken", lambda q: q.inhalt is not None and q.typ.form.rand > 2.0, lambda q, p: self._elektroden_in(g, q))
 
-    def _verbinde(self, g, q):
+    def _elektroden_in(self, g, q):
         self.merke()
         g.ziel = q
         self.sicht.waehle(g)
         self.zeige_auswahl(g)
         self.sage(f"{g.name} mit {q.name} verbunden")
 
-    def _schlauch_ab(self):
+    def _elektroden_ab(self):
         g = self.sicht.auswahl
         self.merke()
         g.ziel = None
         self.zeige_auswahl(g)
+
+    # ================================================================== Schläuche
+    def schlauch_legen(self, g=None):
+        """Fragt nach dem ersten und dem zweiten Gefäß und verbindet sie."""
+        l = self.labor
+        kann = lambda q: bool(leitung.anschluesse(l, q))
+        warum = lambda q: leitung.warum_nicht(l, q)
+        if not any(kann(q) for q in l.geraete):
+            self.sage("Zuerst ein Gefäß auf den Tisch stellen, dann den Schlauch legen")
+            return
+        if g is None or g not in l.geraete or not kann(g):
+            if g is not None and g in l.geraete and g.inhalt is not None:
+                self.sage(warum(g))
+            self._waehle_ziel("Schlauch: Gefäß anklicken, aus dem er kommt", kann, lambda q, p: self.schlauch_legen(q), warum=warum)
+            return
+        quelle = leitung.anschluesse(l, g)[0][0].eltern or g
+        gleich = lambda q: q is g or q is quelle or q.eltern is quelle or q is g.eltern
+        self._waehle_ziel(f"Schlauch von {quelle.name}: zweites Gefäß anklicken, freie Stelle stellt ein Becherglas hin", lambda q: kann(q) and not gleich(q), lambda q, p: self._schlauch_zu(g, q),
+                          lambda x, z: self._schlauch_zu(g, None, x, z), lambda q: "Das ist schon der Anfang des Schlauchs" if gleich(q) else warum(q))
+
+    def _schlauch_zu(self, g, q, x=0.0, z=0.0):
+        self.merke()
+        l = self.labor
+        if q is None:
+            q = l.neu("becher250", *l.freier_platz(TYPEN["becher250"], x, z))
+            l.lagen()
+        s = l.schlauch(g, q)
+        if isinstance(s, str):
+            self.rueck.pop()
+            self.b_zurueck.setEnabled(bool(self.rueck))
+            self.sage(s)
+            return
+        self.sicht.waehle_schlauch(s)
+        self.sage(f"Schlauch liegt von {s.a.name()} nach {s.b.name()}")
+
+    def _schlauch_weg(self):
+        s = self.sicht.schlauch
+        if s in self.labor.schlaeuche:
+            self.merke()
+            self.labor.schlaeuche.remove(s)
+            self.sage("Schlauch entfernt")
+        self.sicht.waehle(None)
+
+    def _zeige_schlauch(self, s):
+        l, lab = self.k_auswahl.inhalt, self.labor
+        t = QLabel("Schlauch")
+        t.setObjectName("titel")
+        l.addWidget(t)
+        h = QLabel(f"Von {s.a.name()} nach {s.b.name()}.")
+        h.setObjectName("klein")
+        h.setWordWrap(True)
+        l.addWidget(h)
+        self.l_schlauch = QLabel()
+        self.l_schlauch.setWordWrap(True)
+        self.l_schlauch.setStyleSheet(f"color:{T.TEAL};")
+        l.addWidget(self.l_schlauch)
+        r = Regler("Klemme", 0, 100, s.klemme * 100, "% offen")
+        r.geaendert.connect(lambda w: setattr(s, "klemme", w / 100))
+        l.addWidget(r)
+        r = Regler("Pumpe", 0, 10, s.pumpe, "ml/s", 1, 0.5)
+        r.geaendert.connect(lambda w: setattr(s, "pumpe", w))
+        r.setToolTip("Fördert Flüssigkeit, solange das Rohr eintaucht, sonst Gas")
+        l.addWidget(r)
+        for e, ort in ((s.a, "Anfang"), (s.b, "Ende")):
+            if e.taucht_ein:
+                f = e.gefaess.typ.form
+                hoch = max(1.0, math.floor((f.y1 - f.y0 - 0.4) * 10) / 10)
+                r = Regler(f"Rohrspitze am {ort}", 0.3, hoch, min(e.tief, hoch), "cm", 1, 0.1)
+                r.setToolTip(f"Abstand der Rohrspitze vom Boden im Gefäß: {e.gefaess.name}")
+                r.geaendert.connect(lambda w, e=e: setattr(e, "tief", w))
+                l.addWidget(r)
+
+        def um():
+            self.merke()
+            s.umkehren()
+            self.zeige_auswahl(None)
+
+        def anders(seite):
+            self.merke()
+            if leitung.wechsle(lab, s, seite):
+                self.zeige_auswahl(None)
+            else:
+                self.sage("Das andere Glasrohr ist schon belegt")
+        knoepfe = [("Ansaugen", lambda: self.sage(s.ansaugen(lab))), ("Richtung umkehren", um)]
+        for seite, e in ((0, s.a), (1, s.b)):
+            if e.g.typ.key == "doppel":
+                knoepfe += [(f"{'Anfang' if seite == 0 else 'Ende'}: {'kurzes' if e.art == 'lang' else 'langes'} Rohr", lambda seite=seite: anders(seite))]
+        knoepfe += [("Entfernen", self._schlauch_weg)]
+        r = QGridLayout()
+        r.setSpacing(6)
+        for i, (n, tun) in enumerate(knoepfe):
+            b = QPushButton(n)
+            b.setObjectName("chip")
+            b.clicked.connect(lambda _=0, tun=tun: tun())
+            r.addWidget(b, i // 2, i % 2)
+        l.addLayout(r)
+        self.k_inhalt.hide()
+        self.k_kurve.hide()
+        self._auffrischen()
 
     # ================================================================== Anzeigen auffrischen
     def _auffrischen(self):
@@ -1044,6 +1172,10 @@ class Hauptfenster(QMainWindow):
         if g is not None and g not in l.geraete:
             self.sicht.waehle(None)
             g = None
+        if self.sicht.schlauch is not None and self.sicht.schlauch not in l.schlaeuche:
+            self.sicht.waehle(None)
+        if self.l_schlauch is not None and self.sicht.schlauch is not None:
+            self.l_schlauch.setText(self.sicht.schlauch.status(l))
         for feld, (r, f) in self.regler.items():          # Werte, die ein Versuch geändert hat
             if g is not None and not r.s.isSliderDown() and abs(r.wert() - g.werte.get(feld, 0) * f) > (r.bis - r.von) / r.stufen * 0.6:
                 r.setze(g.werte.get(feld, 0) * f)
@@ -1114,8 +1246,10 @@ class Hauptfenster(QMainWindow):
                 e = next((j for j in reversed(self.labor.journal) if j["art"] == "reaktion" and j.get("text") and self._zu(k, j)), None)
                 if e is not None and e["titel"] not in akt:
                     akt.append(e["titel"])
-            self.l_aktiv.setVisible(bool(akt))
-            self.l_aktiv.setText("".join(f"<div style='color:{T.AMBER};font-size:8.5pt'>▸ {a}</div>" for a in akt[:4]))
+            gase = sorted(((r * 60, k) for k, r in g.bild.abgabe.items() if r * 60 >= 0.5), reverse=True)[:3]
+            self.l_aktiv.setVisible(bool(akt or gase))
+            self.l_aktiv.setText("".join(f"<div style='color:{T.ROT if k in GIFTIG else T.TEAL};font-size:8.5pt'>↑ {GASE[k][0]} ({GASE[k][1]}): {z_(r, 0) if r >= 1 else 'unter 1'} ml/min, bisher {z_(g.bild.gesamt.get(k, 0), 0)} ml</div>"
+                                         for r, k in gase) + "".join(f"<div style='color:{T.AMBER};font-size:8.5pt'>▸ {a}</div>" for a in akt[:4]))
             if i.t > 500:
                 wt.setText(z_(i.t, 0))
             self.l_sperre.setVisible(g.sperre is not None)
@@ -1268,6 +1402,7 @@ class Hauptfenster(QMainWindow):
     def hilfe(self):
         z = [("Gerät auf den Tisch", "aus der Liste ziehen oder anklicken"), ("Teile verbinden", "ans andere Gerät ziehen, freie Anschlüsse leuchten auf"),
              ("Chemikalie zugeben", "auf ein Gefäß oder eine freie Stelle ziehen, Menge wählen"), ("Stoff über die Formel", f"{T.STRG}F, Formel eingeben (z. B. H2O), Eingabetaste"), ("Umfüllen", "Gefäß auf ein anderes ziehen oder „Umfüllen …“"),
+             ("Schlauch legen", "„Schlauch mit Glasrohren“ anklicken, dann beide Gefäße. Schlauch anklicken: Ansaugen, Pumpe, Klemme"),
              ("Anzünden", "Gefäß anklicken, „Brennender Span“"), ("Flamme löschen", "Gefäß anklicken, „Flamme abdecken“"),
              ("Kamera", "freie Fläche oder rechte Maustaste ziehen, Mausrad zoomt, Umschalt verschiebt"), ("Nah heran", "Doppelklick oder F"),
              ("Drehen, Entfernen", "R, Entf"), ("Pause, Licht, Kamera zurück", "Leertaste, L, H"), ("Rückgängig, Vollbild", f"{T.STRG}Z, F11"), ("Scherben und Pfützen", "„Aufwischen“ oben rechts")]

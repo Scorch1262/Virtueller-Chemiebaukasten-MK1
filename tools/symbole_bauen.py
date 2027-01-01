@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QOff
 HIER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, HIER)
 AUS = os.path.join(HIER, "assets")
+NUR = set(sys.argv[2:]) if sys.argv[1:2] == ["--nur"] else set()      # z. B. --nur doppel schlauch
 TEAL, AMBER, KARTE, LINIE = "#35D0BA", "#FFB84D", "#181C22", "#343B46"
 
 
@@ -104,11 +105,11 @@ def vorschau():
                 "tropf": ("rot", 0.6, None)}
     wasser = {"becher250": 130, "becher600": 330, "erlen100": 60, "rund250": 130, "dreihals": 220, "zylinder": 70, "mess250": 246, "buerette": 40, "scheide": 90, "tropf": 60}
     for t in TYPEN.values():
-        if not t.gruppe:
+        if not t.gruppe or NUR and t.key not in NUR:
             continue
         l = Labor()
         g = l.neu(t.key)
-        if t.key in ("buerette", "scheide", "reagenz", "kuehler", "trichter", "thermometer", "phmeter", "tropf", "gasab", "stopfen", "aufsatz", "vorstoss"):
+        if t.key in ("buerette", "scheide", "reagenz", "kuehler", "trichter", "thermometer", "phmeter", "tropf", "gasab", "doppel", "schlauch", "stopfen", "aufsatz", "vorstoss"):
             g.hand = drehe("z", {"buerette": -0.62, "thermometer": -0.7, "phmeter": -0.6, "reagenz": -0.45, "kuehler": -0.95}.get(t.key, 0.0))
         if t.key in wasser:
             g.inhalt.zugeben(chemikalie_portion("wasser", wasser[t.key]))

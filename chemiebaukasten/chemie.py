@@ -383,6 +383,10 @@ class Inhalt:
             no = min(ml, vo)
             nw = min(ml - no, vw)
             ns = ml - no - nw
+        elif von == "wasser":                             # Rohrspitze steckt in der wässrigen Schicht
+            nw = min(ml, vw)
+            no = min(ml - nw, vo)
+            ns = ml - nw - no
         else:
             ns = min(ml, vs)
             nw = min(ml - ns, vw)
@@ -826,7 +830,9 @@ class Inhalt:
                 self.add("CO3", -c * v * min(0.5, dt * 0.0004 * (1 + 4 * self.ruehren)))
         if "NH3" in self.n:
             c = self.spezies().frei.get("NH3", 0.0)
-            x = min(c * v * dt * 4e-5 * math.exp(0.05 * (self.t - 25)) * (1 + max(c - 4, 0)), 0.2 * self["NH3"])
+            warm = math.exp(0.05 * (self.t - 25))
+            offen = max(0.0, 1 - self.kopf.get("NH3g", 0.0) / max(min(1.0, c / 40 * warm), 1e-9))
+            x = min(c * v * dt * 1.5e-4 * warm * (1 + 0.5 * max(c - 4, 0)) * offen, 0.2 * self["NH3"])
             self.add("NH3", -x)
             self.dunst["NH3g"] = self.dunst.get("NH3g", 0.0) + x * GASVOL
 

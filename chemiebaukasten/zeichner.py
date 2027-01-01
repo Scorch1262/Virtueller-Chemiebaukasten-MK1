@@ -179,6 +179,10 @@ class Zeichner:
         self.bilder = {}
         self.felder = {}
         self.schlaeuche = {}
+        self.schlauch_wahl = None
+        self.g_pumpe = [nz.quader(5.0, 4.6, 2.8, 0.3).bewegt(verschiebe(0, 2.3, 0)), nz.zylinder(1.15, 0, 0.35, 28, fase=0.08).bewegt(drehe("x", math.pi / 2)),
+                        nz.quader(1.9, 0.34, 0.3, 0.08).bewegt(verschiebe(0, 0, 0.40))]
+        self.g_klemme = nz.quader(0.7, 1.5, 1.25, 0.15)
         self.fbo = None
         self.groesse = (0, 0)
         self.samples = 4
@@ -212,7 +216,6 @@ class Zeichner:
         self.scherben_vao = None
         self.g_stab = nz.zylinder(0.36, 0, 1.0, 20, fase=0.05)
         self.g_wasserbild = nz.drehkoerper([(0.72, 1.75), (1.26, 2.1), (1.45, 2.6), (1.45, 17.4), (1.26, 17.9), (0.72, 18.3), (0.70, 18.3), (0.70, 1.75), (0.72, 1.75)], 32)
-        self.g_fluessrohr = {}
         self.lampe = (np.array([0, 10.0, 0, 20.0]), np.zeros(3))
         self.t_klein = c.texture((1, 1), 4)
         self.hoechstens = c.max_samples if self._tiefe_kopierbar() else 0
@@ -379,6 +382,13 @@ class Zeichner:
         for g in labor.geraete:
             if g.ziel is not None:
                 self._leitung(labor, g)
+        for s in labor.schlaeuche:
+            self._schlauch(labor, s)
+        if labor.bild_nr % 90 == 0:                       # Netze entfernter Schläuche freigeben
+            da = {s.nr for s in labor.schlaeuche}
+            for k in [k for k in self.schlaeuche if k[0] == "x" and k[1] not in da]:
+                self.netze.pop(id(self.schlaeuche[k][1]), None)
+                self.schlaeuche.pop(k)
         self._straehle(labor)
         for ort, alter, gross, farbe in labor.feuerbaelle:
             q = alter / 1.1
@@ -399,6 +409,7 @@ class Zeichner:
             schaum = art == 4
             jung = np.clip(P[schaum, 7] / 0.35, 0.35, 1) * np.clip((P[schaum, 8] - P[schaum, 7]) / 3.0, 0, 1)
             q[schaum, 3] *= jung
+            q[art == 8, 11] = 1.1
             self.punkte0.append(q[zu])
             self.punkte1.append(q[~zu])
 
@@ -670,29 +681,79 @@ class Zeichner:
             alt = self.schlaeuche[schluessel] = (k, nz.rohr(P, radius, seiten))
         return alt[1]
 
+    def _strang(self, schluessel, punkte, radius, seiten=12):
+        """Rohr entlang fertiger Punkte, wird nur bei Änderung neu gebaut."""
+        k = (np.round(radius, 2).tobytes(), tuple(np.round(np.asarray(punkte)[::3].ravel(), 2)), len(punkte))
+        alt = self.schlaeuche.get(schluessel)
+        if alt is None or alt[0] != k:
+            if alt is not None and id(alt[1]) in self.netze:
+                self.netze.pop(id(alt[1])).frei()
+            alt = self.schlaeuche[schluessel] = (k, nz.rohr(punkte, radius, seiten))
+        return alt[1]
+
+    def _schlauch(self, labor, s):
+        """Schlauch mit Glasrohren, Füllung und Marken, die zeigen, wohin es strömt."""
+        P, bogen, na, nb, (A, pa), (B, pb), h = s.pfad(labor)
+        for e, M, p, n in ((s.a, A, pa, 0), (s.b, B, pb, 1)):
+            if e.art == "rohr":
+                self.glaeser.append((self._strang(("x", s.nr, "g", n), p, 0.28), M, dict(milch=0.05), e.g))
+            elif e.art == "lang" and p[0][1] < p[1][1] - 0.05:
+                self.glaeser.append((self._strang(("x", s.nr, "g", n), p[:2], 0.28), M, dict(milch=0.05), e.gefaess or e.g))
+        L, mitte = bogen[-1], h[len(h) // 2].copy()
+        V, u = verschiebe(mitte), bogen / bogen[-1]
+        gewaehlt = s is self.schlauch_wahl
+        self.glaeser.append((self._strang(("x", s.nr, "s"), h - mitte, 0.42), V, dict(ton=(1.0, 0.60, 0.08, 0.30) if gewaehlt else (0.80, 0.66, 0.46, 0.24)), s))
+        voll = s.u1 - s.u0 > 0.004
+        if voll:                                          # Flüssigkeitspfropfen
+            q = np.linspace(s.u0, s.u1, max(4, int((s.u1 - s.u0) * 70)))
+            K = np.c_[np.interp(q, u, P[:, 0]), np.interp(q, u, P[:, 1]), np.interp(q, u, P[:, 2])]
+            f = np.exp(-np.array(s.inhalt.gussfarbe()) * 1.3) * np.array([0.62, 0.74, 0.80])
+            tf, tr, _m = s.inhalt.trueb()
+            x = min(1.0, tr * 300)
+            f = f * (1 - x) + np.array(tf) * 0.8 * x
+            dick = np.where((q >= u[na - 1]) & (q <= u[-nb]), 0.33, 0.23)      # im Schlauch ist mehr Platz als im Glasrohr
+            self.fest(self._strang(("x", s.nr, "f"), K, dick, 10), np.eye(4), farbe=tuple(np.clip(f, 0.015, 1)), rau=0.12)
+        ab = np.zeros(3)
+        for k, x in s.gas.items():
+            if k in GASE:
+                ab += np.array(GASE[k][3]) * x
+        if ab.sum() > 0.04 and s.u1 - s.u0 < 0.6:         # farbiges Gas im Schlauch
+            x = min(1.0, float(ab.sum()) * 2.2)
+            f = np.exp(-ab / ab.sum() * 1.9) * 0.9 * x + np.array([0.50, 0.44, 0.36]) * (1 - x)
+            self.fest(self._strang(("x", s.nr, "n"), h, 0.26, 8), np.eye(4), farbe=tuple(np.clip(f, 0.02, 1)), rau=0.6)
+        if abs(s.fluss) > 0.012:                          # wandernde Marken
+            n = int(L / 3.4)
+            w = (np.arange(n) * (L / n) + s.lauf) % L / L
+            w = w[(w > s.u0) & (w < s.u1)] if voll else w[(w > u[na - 1]) & (w < u[-nb])]
+            if len(w):
+                D = np.zeros((len(w), 24), np.float32)
+                r = 0.36 if voll else 0.21
+                r = np.where((w >= u[na - 1]) & (w <= u[-nb]), r, 0.25)
+                D[:, 0] = D[:, 5] = D[:, 10] = r
+                D[:, 12], D[:, 13], D[:, 14] = np.interp(w, u, P[:, 0]), np.interp(w, u, P[:, 1]), np.interp(w, u, P[:, 2])
+                D[:, 15] = 1
+                D[:, 16:19] = (0.75, 0.85, 0.92) if voll else (0.10, 0.75, 0.62)
+                D[:, 19] = 0.05 if voll else 0.9
+                D[:, 21] = 0.3
+                self.feste(self.g_kugel, D)
+        d = h[len(h) // 2 + 2] - h[len(h) // 2 - 2]
+        d[1] = 0
+        d = d / max(float(np.linalg.norm(d)), 1e-6) if np.linalg.norm(d) > 1e-3 else np.array([1.0, 0, 0])
+        R = np.eye(4)
+        R[:3, 0], R[:3, 1], R[:3, 2] = d, (0, 1, 0), np.cross(d, (0, 1, 0))
+        if s.pumpe > 0:                                   # Schlauchpumpe auf dem Tisch
+            T = verschiebe(mitte[0], 0, mitte[2]) @ R
+            self.fest(self.g_pumpe[0], T, "grau")
+            self.fest(self.g_pumpe[1], T @ verschiebe(0, mitte[1] + 0.95, 1.52) @ drehe("z", -s.lauf * 0.45), "teal")
+            self.fest(self.g_pumpe[2], T @ verschiebe(0, mitte[1] + 0.95, 1.52) @ drehe("z", -s.lauf * 0.45), "dunkel")
+        if s.klemme < 0.98:                               # Schraubklemme
+            p = h[len(h) // 4]
+            d2 = h[len(h) // 4 + 1] - h[len(h) // 4 - 1]
+            self.fest(self.g_klemme, verschiebe(p) @ richte_x(d2) @ skaliere(1, 0.55 + 0.45 * s.klemme, 1), "stahl" if s.klemme > 0.02 else "amber")
+
     def _leitung(self, labor, g):
         z = g.ziel
-        if g.typ.key == "gasab":
-            a = (g.M @ np.array([3.2, 5.0, 0, 1.0]))[:3]
-            r = g.M[:3, 0]
-            if z.typ.key == "kolbenprober":
-                e = (z.M @ np.array([-9.2, 6.6, 0, 1.0]))[:3]
-                e2 = (z.M @ np.array([-13.5, 6.6, 0, 1.0]))[:3]
-            else:
-                f = z.typ.form
-                q = min(0.45 * f.rmax, 1.2) if f.rand > 1.6 else 0.0
-                oben = f.y1 + 2.2
-                stab = nz_stab(self, z.M @ verschiebe(q, f.y0 + 0.8, 0), oben - f.y0 - 0.8)
-                self.glaeser.append((stab[0], stab[1], {}, z))
-                e = (z.M @ np.array([q, oben - 0.4, 0, 1.0]))[:3]
-                e2 = e + [0, 4.0, 0]
-            m = (a + e) / 2
-            m[1] = max(min(a[1], e[1]) - 2.5, max(a[1], e[1]) - 7, 1.0)
-            if np.linalg.norm(a - e) > 45:
-                m[1] = max(1.0, m[1] - 3)
-            netz = self._rohr(("s", g.nr), [a, a + r * 3.0, m, e2, e], 0.42)
-            self.fest(netz, np.eye(4), farbe=(0.78, 0.62, 0.42), rau=0.45)
-        elif g.typ.key == "netzgeraet" and z.inhalt is not None:
+        if g.typ.key == "netzgeraet" and z.inhalt is not None:
             f = z.typ.form
             r = min(0.55 * f.rmax, 2.2)
             for s, farbe in ((-1, "blau"), (1, "rot")):
@@ -1162,8 +1223,18 @@ class Zeichner:
         if not nass and satz_ml <= 0.004 and b.schaum < 0.1:
             h_w = h_o = h_s = unten
         gasf = np.zeros(3)
+        anteil = 0.0
         for k, x in b.kopf.items():
-            gasf += np.array(GASE[k][3]) * x
+            if sum(GASE[k][3]) > 0:
+                gasf += np.array(GASE[k][3]) * x
+                anteil += x
+        # Farbige Gase sind schwerer als Luft: Sie liegen als Schicht über der Flüssigkeit, die mit der Menge nach oben wächst
+        dicht = min(1.0, max(0.55, anteil))
+        gas_oben = 1e3
+        if anteil > 1e-4:
+            gasf *= dicht / anteil
+            frei = max(voll - v - vs, 0.0)
+            gas_oben = p(min(v + vs + b.schaum + frei * min(1.0, anteil / dicht), voll)) + 2.6 * max(0.0, anteil / dicht - 0.75) * 4
         nebel = 0.55 * i.siedet if form.rand < 2 else 0.12 * i.siedet
         if not nass and satz_ml <= 0.004 and b.schaum < 0.1 and gasf.sum() < 1e-4 and nebel < 0.01:
             return
@@ -1197,7 +1268,7 @@ class Zeichner:
         glitzer = max([FEST[k].glitzer for k in i.n if k in FEST and FEST[k].form != "stueck"] or [0.0])
         self.setze(self.p_fl, uM=f4(M), uMi=f4(np.linalg.inv(M)), uVPi=f4(VPi), uSchritte=self.schritte, uSzene=0, uTiefe=1, uProfil=2, uFeld=3, uY0=float(form.y0), uY1=float(form.y1), uR=float(form.rmax),
                    uFeldH=float(getattr(st, "H", 1.0)), uOben=tuple(float(x) for x in o), uLagen=(float(h_satz), float(h_w), float(max(h_o, h_w)), float(max(h_s, h_o, h_w))),
-                   uWelle=float(b.welle), uWirbel=float(b.wirbel), uTrueb=float(tr), uEmulsion=float(i.emulsion if vo + vu > 0.05 else 0), uSchwer=float(h_u), uSchwerF=i.schwerfarbe(), uLeucht=float(i.leuchten), uSiede=float(i.siedet), uGasNebel=float(nebel),
+                   uWelle=float(b.welle), uWirbel=float(b.wirbel), uTrueb=float(tr), uEmulsion=float(i.emulsion if vo + vu > 0.05 else 0), uSchwer=float(h_u), uGasO=float(gas_oben), uSchwerF=i.schwerfarbe(), uLeucht=float(i.leuchten), uSiede=float(i.siedet), uGasNebel=float(nebel),
                    uSicht=float(sicht), uGlitzer=float(glitzer), uTruebF=linear(ft), uSatzF=linear(ft), uOel=i.oelfarbe(), uSatzGlut=float(min(1.0, i.glut)), uSchaumF=linear(b.schaum_farbe), uGasF=tuple(float(x) for x in gasf), uSkal=float(skal))
         c.enable(c.CULL_FACE)
         c.cull_face = "back"
@@ -1205,8 +1276,12 @@ class Zeichner:
         G.vao.render()
         c.enable(c.BLEND)
         # Blasen des Gefäßes, durch die Flüssigkeit davor abgedunkelt
-        if len(b.blasen):
+        if len(b.blasen) or len(b.film):
             q = b.blasen
+            if len(b.film):                               # Bläschen, die an der Oberfläche sitzen
+                fi = b.film
+                gr = fi[:, 2] * np.clip((fi[:, 4] - fi[:, 3]) / 0.08, 0.3, 1.0)
+                q = np.vstack([q, np.c_[fi[:, 0], np.full(len(fi), h_o / max(o[1], 0.3) + 0.02) - (fi[:, 0] * o[0] + fi[:, 1] * o[2]) / max(o[1], 0.3), fi[:, 1], gr, np.zeros(len(fi))].astype(np.float32)])
             P = q[:, :3] @ M[:3, :3].T + M[:3, 3]
             d = (auge - P) @ M[:3, :3]
             d /= np.linalg.norm(d, axis=1, keepdims=True)
@@ -1278,12 +1353,14 @@ class Zeichner:
             self.bilder.pop(k)[1].release()
 
 
-def nz_stab(z, M, laenge):
-    """Einleitungsrohr aus Glas."""
-    k = round(laenge, 1)
-    if k not in z.g_fluessrohr:
-        z.g_fluessrohr[k] = nz.drehkoerper([(0.16, 0), (0.28, 0), (0.28, k), (0.18, k), (0.18, 0.05), (0.16, 0)], 16)
-    return z.g_fluessrohr[k], M
+def richte_x(d):
+    """Drehung, die die x-Achse in Richtung d legt."""
+    x = np.asarray(d, float) / max(float(np.linalg.norm(d)), 1e-9)
+    z = np.cross(x, (0, 1, 0)) if abs(x[1]) < 0.95 else np.cross(x, (0, 0, 1))
+    z /= np.linalg.norm(z)
+    M = np.eye(4)
+    M[:3, 0], M[:3, 1], M[:3, 2] = x, np.cross(z, x), z
+    return M
 
 
 __all__ = ["Zeichner", "Kamera", "TYPEN"]
